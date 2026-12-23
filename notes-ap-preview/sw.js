@@ -1,4 +1,4 @@
-// TEST-SITE PREVIEW of worktree commit dc17e8a (Doc clinical pass fixes; was d825cc5) (served from /notes-ap-preview/, scope /notes-ap-preview/).
+// TEST-SITE PREVIEW of worktree commit 01eb46b (Doc clinical pass fixes + note pre-fill + Add to Log; was dc17e8a) (served from /notes-ap-preview/, scope /notes-ap-preview/).
 // v76 TEST BUILD (23 Dec 2026, test site only): clean clinical A&P (js/ap-clinical.js) in Patient log + Clinician; 28 note templates with on-screen fill-in and A&P merge (js/note-templates.js, js/notes-ui.js, css/notes.css); Unit board A&P / Note button. PROVISIONAL clinical wording awaiting clinical review.
 // v75 prototype (21 Dec 2026, staged locally, not pushed): Scan / Import Board on the Unit board (js/board-import.js + css/board-import.css): paste board text (iPhone Live Text) or a photo, on-device only; names -> initials and identifiers stripped before a mandatory Review & Confirm step; Merge or Replace. SW cache v75-2026-12-21-board-scan. No clinical content changed; js/content.js untouched.
 // v74 (19 Dec 2026): Handoff Print / PDF fix for iPhone Safari, Home Screen PWA and in-app WebViews (pure-JS portrait PDF + native iOS Share Sheet / download fallback; @media print overflow & beforeprint guard fixes). No clinical content changed; js/content.js untouched.
@@ -34,7 +34,7 @@ const PREFIX = 'obhg-notesappreview-'; // TEST copy only: distinct prefix so thi
 // v63 (11 Dec 2026): Super Coder section (women's health CPT + ICD-10-CM quick reference with the Jan 2027 maternity CPT changes; static offline data, no storage, no network).
 // v62 (11 Dec 2026): Patient log -> Unit board reverse transfer made easy to reach: a To board button under each current-shift entry number, plus Add to log + Unit board on the new-entry form. The placement sheet lists every room as empty or occupied (occupied rooms cannot be picked), warns when the logged room is taken, asks before adding with no room, and notes when the same initials are already unassigned. No clinical content changed.
 // v72 (19 Dec 2026): Clinician Hub (hub.html) with Corporate & Division calendars, curated Ob Exchange Quick Links and Who to Call, driven by js/org-config.js; one-line brand switch (activeBrand) and ?brand=obhg preview for the OBHG rebrand. hub.html is cached under its own navigation key. No clinical content changed; js/content.js untouched.
-const CACHE = PREFIX + 'v76-test-2026-12-23-notes-ap-docfix';
+const CACHE = PREFIX + 'v76-test-2026-12-23-notes-ap-prefill';
 const ASSETS = [
   './',
   './index.html',
