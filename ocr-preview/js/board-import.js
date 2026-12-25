@@ -146,14 +146,14 @@
   /* Finds a room at the start of a line (after optional "Rm"/"Room"/"Bed"). */
   function takeRoom(line, ctx, sectionUnit) {
     const s = String(line || '').replace(/^\s*(?:rm|room|bed)\.?\s*#?\s*/i, '');
-    let m = s.match(/^((?:\d\s?(?:north|south|east|west))|(?:north|south)|(?:\d?[A-Za-z](?:[A-Za-z&\/]{0,5})))[\s\-.#]*0*(\d{1,4}[A-Za-z]?)\b/i);
-    if (m && (UNIT_WORDS.test(m[1].replace(/\s+/g, ' ').trim()) || (unitByCode(ctx, m[1]).length && !/^\d/.test(m[1])))) {
+    let m = s.match(/^((?:\d\s?(?:north|south|east|west))|(?:north|south)|(?:\d?[A-Za-z](?:[A-Za-z&\/]{0,5})))[\s\-.#]*0*(\d{1,4}[A-Za-z]?)(?:\/\d{1,2})?\b/i);
+    if (m && (UNIT_WORDS.test(m[1].replace(/\s+/g, ' ').trim()) || unitByCode(ctx, m[1]).length)) {
       const code = m[1], room = m[2].toUpperCase();
       const us = unitByCode(ctx, code).filter(u => roomsOf(u).indexOf(room) >= 0);
       if (us.length) return { key: keyOf(us[0], room), rest: s.slice(m[0].length), raw: m[0], unit: us[0] };
       return { key: '', rest: s.slice(m[0].length), raw: m[0], unknown: clean(code) + ' ' + room };
     }
-    m = s.match(/^0*(\d{1,4}[A-Za-z]?)\b(?!\s*(?:y\/o|yo|y\.o|yrs?\b|years?|w\d|wks?\b|weeks?|cm|%))/i);
+    m = s.match(/^0*(\d{1,4}[A-Za-z]?)(?:\/\d{1,2})?\b(?!\s*(?:y\/o|yo|y\.o|yrs?\b|years?|w\d|wks?\b|weeks?|cm|%))/i);
     if (m) {
       const room = m[1].toUpperCase();
       let cands = unitsOf(ctx).filter(u => roomsOf(u).indexOf(room) >= 0);
@@ -298,10 +298,46 @@
   }
 
   // ---------------------------------------------------------------- main parser
+  // Reorder Epic Haiku card copy/paste blocks where Name / Age lines precede "2S268/01 - AMH MOTHER/BABY"
+  function normalizeHaikuPaste(rawText) {
+    const ls = String(rawText || '').replace(/\r/g, '').split('\n');
+    const isHaikuRoom = l => /^\s*(?:[123]?[NS]|LD|PP|AP)\d{3}(?:\/\d{1,2})?\s*(?:-|\u2013)?\s*AMH\b/i.test(l);
+    if (!ls.some(isHaikuRoom)) return ls;
+    const out = [];
+    let pending = [];
+    const flushPendingToLast = () => { while (pending.length) out.push(pending.shift()); };
+    for (let i = 0; i < ls.length; i++) {
+      const l = ls[i].trim();
+      if (!l) continue;
+      if (isHaikuRoom(l)) {
+        // Attach up to 2 preceding name/age lines AFTER this room line so room starts the patient group
+        const pre = pending.slice(-2);
+        const earlier = pending.slice(0, Math.max(0, pending.length - 2));
+        for (const e of earlier) out.push(e);
+        pending = [];
+        const unitLabel = /mother\s*\/\s*baby/i.test(l) ? 'Postpartum' : (/l\s*&\s*d/i.test(l) ? 'Labor' : '');
+        const roomOnly = l.replace(/\s*(?:-|\u2013)\s*AMH.*$/i, '').trim();
+        // Normalize "Last, First [Middle]" -> "Last, First" and "30 y.o. F" -> "30 yo" so middle names & stray ". F" never leak
+        const cleanPre = pre.map(x => x
+          .replace(/^([A-Za-z][A-Za-z'\-]+\s*,\s*[A-Za-z][A-Za-z'\-]+)(?:\s+[A-Za-z][A-Za-z'\-.]*){1,2}$/, '$1')
+          .replace(/\b(\d{2})\s*y\.o\.\s*F\b/gi, '$1 yo')
+        );
+        out.push(roomOnly + (unitLabel ? ' ' + unitLabel : '') + (cleanPre.length ? ' ' + cleanPre.join(' ') : ''));
+      } else if (/^([A-Za-z][A-Za-z'\-]+)\s*,\s*[A-Za-z][A-Za-z\s.\-]+,?\s*(?:MD|DO|CNM|NP|PA)\b/i.test(l)) {
+        const m = l.match(/^([A-Za-z][A-Za-z'\-]+)\s*,/);
+        if (m) out.push('Attending: ' + m[1]);
+      } else {
+        pending.push(l);
+      }
+    }
+    flushPendingToLast();
+    return out;
+  }
+
   function parseBoardText(text, ctx) {
     ctx = ctx || { units: [] };
     const counts = {};
-    const rawLines = String(text || '').replace(/\r/g, '').split('\n');
+    const rawLines = normalizeHaikuPaste(text);
     const groups = [];
     let cur = null, section = null;
     const linesIn = rawLines.map(x => x.replace(/\u00a0/g, ' '));
@@ -526,7 +562,7 @@
       '<p class="bi-msg" id="biPasteMsg" role="status" hidden></p></div>' +
       '<div id="biPanePhoto" role="tabpanel" hidden>' +
       '<p class="bi-badge">Processed 100% on this device \u2014 photo never leaves your phone, Patient Name column skipped.</p>' +
-      '<p class="bi-tip"><strong>Epic OB Hospitalist sheet:</strong> hold flat in good light (landscape), or pick an existing photo from Photos. The Patient Name column is masked before OCR reads any row.</p>' +
+      '<p class="bi-tip"><strong>Supports both:</strong> printed Epic OB Hospitalist sheets (full page or zoomed 4+ rows, even tilted/shadowed) <em>and</em> Epic Haiku iPhone screenshots. Names are masked or converted to 2-letter initials on-device.</p>' +
       '<div class="bi-photo-btns">' +
       '<label class="bi-file bi-file-cam" for="biPhoto">Take Photo<input id="biPhoto" type="file" accept="image/*" capture="environment"></label>' +
       '<label class="bi-file bi-file-lib" for="biPhotoChoose">Choose Photo<input id="biPhotoChoose" type="file" accept="image/*"></label>' +
@@ -538,6 +574,7 @@
       '</div></section>' +
       '<section id="biStep2" hidden>' +
       '<p class="bi-banner" id="biBanner" role="status"></p>' +
+      '<p class="bi-diag" id="biDiag" hidden></p>' +
       '<fieldset class="bi-mode"><legend>How to apply</legend>' +
       '<label><input type="radio" name="biApplyMode" value="merge" checked> <span><strong>Merge with current board</strong> (updates matched rooms, keeps other rooms)</span></label>' +
       '<label><input type="radio" name="biApplyMode" value="replace"> <span><strong>Replace entire board</strong> (removes everyone now on the board)</span></label></fieldset>' +
@@ -618,7 +655,7 @@
         msg.className = 'bi-msg warn';
         return;
       }
-      parsed = { rows: res.rows, banner: res.banner, epicOcr: true };
+      parsed = { rows: res.rows, banner: res.banner, diag: res.diag || '', epicOcr: true };
       rows = res.rows;
       applyMode = 'merge';
       renderReview(ctx);
@@ -659,6 +696,11 @@
     ctx = ctx || context();
     P.markOccupied(rows, ctx);
     $('biBanner').textContent = parsed.banner;
+    const diagEl = $('biDiag');
+    if (diagEl) {
+      if (parsed.diag) { diagEl.textContent = parsed.diag; diagEl.hidden = false; }
+      else { diagEl.textContent = ''; diagEl.hidden = true; }
+    }
     modal.querySelectorAll('input[name="biApplyMode"]').forEach(r => { r.checked = r.value === applyMode; });
     let h = '';
     rows.forEach((r, i) => {

@@ -27,14 +27,14 @@
 // v25 (12 Nov 2026): adds the English-only nurse section (nurse.html) and keeps its navigation cache separate from index.html.
 // v24 (11 Nov 2026): precaches the plain-name diagram images the app shows; original diagram files are cached on first use.
 // Only deletes caches with its own prefix. Cache-first assets, network-first navigation. No network calls carry user input.
-const PREFIX = 'obhg-ocrpreview-';
+const PREFIX = obhg-ocrpreview-;
 // v65 (15 Dec 2026): GoatCounter visit counter also added to board.html and nurse.html (same snippet and CSP allowances as index.html; count.js is cross-origin, never precached, and honors the #toggle-goatcounter opt-out). Each page reports its own path.
 // v64 (14 Dec 2026): restore the GoatCounter privacy-friendly visit counter in index.html and its CSP allowances (dropped by the v43 rebrand). count.js is cross-origin and never precached; the service worker ignores cross-origin requests.
 // v63 (11 Dec 2026): Super Coder section (women's health CPT + ICD-10-CM quick reference with the Jan 2027 maternity CPT changes; static offline data, no storage, no network).
 // v62 (11 Dec 2026): Patient log -> Unit board reverse transfer made easy to reach: a To board button under each current-shift entry number, plus Add to log + Unit board on the new-entry form. The placement sheet lists every room as empty or occupied (occupied rooms cannot be picked), warns when the logged room is taken, asks before adding with no room, and notes when the same initials are already unassigned. No clinical content changed.
 // v72 (19 Dec 2026): Clinician Hub (hub.html) with Corporate & Division calendars, curated Ob Exchange Quick Links and Who to Call, driven by js/org-config.js; one-line brand switch (activeBrand) and ?brand=obhg preview for the OBHG rebrand. hub.html is cached under its own navigation key. No clinical content changed; js/content.js untouched.
 // v77 (24 Dec 2026): Clinical Clocks (js/clocks.js, css/clocks.css) on Cards and Unit board: preset timer packs with chaining, card Start Clock pills, header pill, Unit board Next Up bar and room badges; JADA 6 h removal timer; OBED / Triage timers; L&D triage rooms Tr 1 / Tr 2. Local storage only, initials + room.
-const CACHE = PREFIX + 'v78-test-2026-12-24-ocr1';
+const CACHE = PREFIX + v78-test-2026-12-24-ocr2;
 const ASSETS = [
   './',
   './index.html',

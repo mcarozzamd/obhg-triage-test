@@ -1,36 +1,19 @@
-/* On-device Grid-Aware Epic OB Hospitalist Sheet OCR (v78 test prototype)
+/* On-device Epic Sheet & Haiku Screenshot OCR Engine (v78-v2)
  * 100% local in-browser processing using self-hosted Tesseract.js v5 in assets/ocr/.
  * Zero remote OCR calls, zero image uploads, zero image persistence.
- * Automatically detects the Epic table grid and masks the Patient Name column
- * BEFORE any patient row OCR runs.
+ *
+ * Modes (auto-detected):
+ *  1. Printed Epic OB Hospitalist Sheet (full page, zoomed 4-row crop with or without header,
+ *     tilted +/-6 deg, shadowed lighting, or portrait 90-deg photo):
+ *     - Local adaptive illumination normalization + auto-deskew + gridline removal
+ *     - Pre-OCR & post-OCR Patient Name column masking (zero PHI)
+ *     - Room-anchored row clustering + semantic (x, y) field extraction (no brittle 16-col index)
+ *  2. Epic Haiku iPhone Screenshot (portrait digital card list, light or dark mode):
+ *     - Extracts Room/Bed, Unit/Mode, Age, Attending, and converts Last, First -> 2-letter initials
+ *       on-device (discarding full names immediately; zero PHI stored or displayed).
  */
 (function (root) {
   'use strict';
-
-  const CANONICAL_COLS = [
-    'room', 'patient_name', 'attending', 'age_gender', 'hx', 'ga',
-    'problem', 'del_date', 'blood_type', 'del_type', 'bp', 'wbc',
-    'hgb', 'bmi', 'summary', 'blank'
-  ];
-
-  const HEADER_MATCHERS = [
-    { key: 'room', re: /\b(?:room|bed)\b/i },
-    { key: 'patient_name', re: /\b(?:patient|name)\b/i },
-    { key: 'attending', re: /\battending\b/i },
-    { key: 'age_gender', re: /\b(?:age|gender)\b/i },
-    { key: 'hx', re: /\bhx\b/i },
-    { key: 'ga', re: /\bga\b/i },
-    { key: 'problem', re: /\bproblem\b/i },
-    { key: 'del_date', re: /\bdel\.?\s*date\b|\bdate\b/i },
-    { key: 'blood_type', re: /\bblood\b/i },
-    { key: 'del_type', re: /\b(?:del\s*type|maternal)\b/i },
-    { key: 'bp', re: /\bbp\b/i },
-    { key: 'wbc', re: /\bwbc\b/i },
-    { key: 'hgb', re: /\bhgb\b/i },
-    { key: 'bmi', re: /\bbmi\b/i },
-    { key: 'summary', re: /\bsummary\b/i },
-    { key: 'blank', re: /\bblank\b/i }
-  ];
 
   let workerPromise = null;
   let tesseractScriptPromise = null;
@@ -66,27 +49,21 @@
   async function getWorker(onProgress) {
     if (workerPromise) return workerPromise;
     workerPromise = (async () => {
-      if (onProgress) onProgress(0.05, 'Loading on-device OCR engine...');
+      if (onProgress) onProgress(0.06, 'Loading on-device OCR engine...');
       const Tesseract = await loadTesseractScript();
-      const workerPath = resolveAssetUrl('assets/ocr/worker.min.js');
-      const corePath = resolveAssetUrl('assets/ocr/');
-      const langPath = resolveAssetUrl('assets/ocr/lang');
       const worker = await Tesseract.createWorker('eng', 1, {
-        workerPath: workerPath,
-        corePath: corePath,
-        langPath: langPath,
+        workerPath: resolveAssetUrl('assets/ocr/worker.min.js'),
+        corePath: resolveAssetUrl('assets/ocr/'),
+        langPath: resolveAssetUrl('assets/ocr/lang'),
         workerBlobURL: false,
         logger: m => {
           if (!onProgress || !m) return;
-          if (m.status === 'loading tesseract core') onProgress(0.10, 'Loading on-device OCR core...');
-          else if (m.status === 'loading language traineddata') onProgress(0.16, 'Loading offline English model...');
-          else if (m.status === 'initializing api') onProgress(0.22, 'Starting on-device OCR...');
+          if (m.status === 'loading tesseract core') onProgress(0.12, 'Loading on-device OCR core...');
+          else if (m.status === 'loading language traineddata') onProgress(0.18, 'Loading offline English model...');
+          else if (m.status === 'initializing api') onProgress(0.24, 'Starting on-device OCR...');
         }
       });
-      await worker.setParameters({
-        tessedit_pageseg_mode: '6',
-        preserve_interword_spaces: '1'
-      });
+      await worker.setParameters({ preserve_interword_spaces: '1' });
       return worker;
     })().catch(err => {
       workerPromise = null;
@@ -95,14 +72,91 @@
     return workerPromise;
   }
 
-  function toGrayscale(imageData) {
+  // ---- iOS-Safe Image Loading & Canvas Helpers ----
+
+  function disposeCanvas(c) {
+    if (!c) return;
+    try {
+      const ctx = c.getContext('2d');
+      if (ctx) ctx.clearRect(0, 0, c.width, c.height);
+      c.width = 1;
+      c.height = 1;
+    } catch (e) {}
+  }
+
+  async function loadImageSafe(file, maxLongEdge) {
+    maxLongEdge = maxLongEdge || 2200;
+    let bmp = null;
+    let objUrl = null;
+    try {
+      if (typeof self.createImageBitmap === 'function') {
+        bmp = await self.createImageBitmap(file);
+      } else {
+        objUrl = URL.createObjectURL(file);
+        bmp = await new Promise((resolve, reject) => {
+          const im = new Image();
+          im.onload = () => resolve(im);
+          im.onerror = () => reject(new Error('Could not decode photo'));
+          im.src = objUrl;
+        });
+      }
+      const natW = bmp.width || bmp.naturalWidth;
+      const natH = bmp.height || bmp.naturalHeight;
+      const longEdge = Math.max(natW, natH);
+      let scale = 1;
+      if (longEdge > maxLongEdge) scale = maxLongEdge / longEdge;
+      else if (longEdge < 1200) scale = Math.min(2.0, 1600 / longEdge);
+      const w = Math.max(1, Math.round(natW * scale));
+      const h = Math.max(1, Math.round(natH * scale));
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(bmp, 0, 0, w, h);
+      return c;
+    } finally {
+      if (bmp && typeof bmp.close === 'function') { try { bmp.close(); } catch (e) {} }
+      if (objUrl) { try { URL.revokeObjectURL(objUrl); } catch (e) {} }
+    }
+  }
+
+  function rotateCanvas90(src, deg) {
+    const c = document.createElement('canvas');
+    const cw = (deg === 90 || deg === 270) ? src.height : src.width;
+    const ch = (deg === 90 || deg === 270) ? src.width : src.height;
+    c.width = cw;
+    c.height = ch;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, cw, ch);
+    ctx.translate(cw / 2, ch / 2);
+    ctx.rotate((deg * Math.PI) / 180);
+    ctx.drawImage(src, -src.width / 2, -src.height / 2);
+    return c;
+  }
+
+  function rotateCanvasSmall(src, angleDeg) {
+    if (Math.abs(angleDeg) < 0.25) return src;
+    const c = document.createElement('canvas');
+    c.width = src.width;
+    c.height = src.height;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.translate(c.width / 2, c.height / 2);
+    ctx.rotate((angleDeg * Math.PI) / 180);
+    ctx.drawImage(src, -src.width / 2, -src.height / 2);
+    return c;
+  }
+
+  function toGray(imageData) {
     const d = imageData.data;
     const n = imageData.width * imageData.height;
-    const gray = new Float32Array(n);
+    const g = new Float32Array(n);
     for (let i = 0, p = 0; i < n; i++, p += 4) {
-      gray[i] = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2];
+      g[i] = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2];
     }
-    return gray;
+    return g;
   }
 
   function boxMean(gray, w, h, r) {
@@ -136,488 +190,302 @@
     return out;
   }
 
-  function groupPeaks(proj, threshold, gap) {
-    const groups = [];
-    for (let i = 0; i < proj.length; i++) {
-      if (proj[i] > threshold) {
-        if (!groups.length || i - groups[groups.length - 1].end > gap) {
-          groups.push({ start: i, end: i, best: i, score: proj[i] });
-        } else {
-          const g = groups[groups.length - 1];
-          g.end = i;
-          if (proj[i] > g.score) { g.score = proj[i]; g.best = i; }
-        }
+  // Classify image: digital Haiku portrait screenshot vs printed paper photo (possibly rotated 90 deg)
+  function inspectImageProfile(canvas) {
+    const w = canvas.width, h = canvas.height;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const imgD = ctx.getImageData(0, 0, w, h);
+    const d = imgD.data;
+    // Sample every 4th pixel for speed
+    let pureWhite = 0, pureDark = 0, sum = 0, cnt = 0;
+    for (let y = 0; y < h; y += 4) {
+      for (let x = 0; x < w; x += 4) {
+        const p = (y * w + x) * 4;
+        const v = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2];
+        sum += v; cnt++;
+        if (v >= 248) pureWhite++;
+        if (v <= 30) pureDark++;
       }
     }
-    return groups;
-  }
+    const mean = sum / Math.max(1, cnt);
+    const whiteFrac = pureWhite / Math.max(1, cnt);
+    const darkFrac = pureDark / Math.max(1, cnt);
+    const isDarkMode = mean < 85 && darkFrac > 0.55;
+    const isDigitalScreenshot = (whiteFrac > 0.58 || isDarkMode);
 
-  function findPaperBounds(gray, w, h) {
-    const rowMean = new Float32Array(h);
-    const colMean = new Float32Array(w);
-    const xLo = Math.floor(w * 0.12), xHi = Math.floor(w * 0.88);
-    const yLo = Math.floor(h * 0.12), yHi = Math.floor(h * 0.88);
-    for (let y = 0; y < h; y++) {
-      let s = 0;
-      const off = y * w;
-      for (let x = xLo; x < xHi; x++) s += gray[off + x];
-      rowMean[y] = s / (xHi - xLo);
-    }
-    for (let x = 0; x < w; x++) {
-      let s = 0;
-      for (let y = yLo; y < yHi; y++) s += gray[y * w + x];
-      colMean[x] = s / (yHi - yLo);
-    }
-    const midY = Math.floor(h * 0.5), midX = Math.floor(w * 0.5);
-    let centerSum = 0, centerCnt = 0;
-    for (let y = Math.floor(h * 0.3); y < Math.floor(h * 0.7); y += 4) {
-      for (let x = Math.floor(w * 0.3); x < Math.floor(w * 0.7); x += 4) {
-        centerSum += gray[y * w + x];
-        centerCnt++;
+    // Check text/line orientation variance on a small 320px sample
+    const sw = Math.min(360, w), sh = Math.max(1, Math.round(h * (sw / w)));
+    const small = document.createElement('canvas');
+    small.width = sw; small.height = sh;
+    small.getContext('2d').drawImage(canvas, 0, 0, sw, sh);
+    const sg = toGray(small.getContext('2d').getImageData(0, 0, sw, sh));
+    const sbg = boxMean(sg, sw, sh, 6);
+    disposeCanvas(small);
+
+    const hCnt = new Float32Array(sh);
+    const vCnt = new Float32Array(sw);
+    for (let y = 0; y < sh; y++) {
+      for (let x = 0; x < sw; x++) {
+        const diff = isDarkMode ? (sg[y * sw + x] - sbg[y * sw + x]) : (sbg[y * sw + x] - sg[y * sw + x]);
+        if (diff > 14) { hCnt[y]++; vCnt[x]++; }
       }
     }
-    const paperBright = centerSum / Math.max(1, centerCnt);
-    const thresh = Math.min(130, paperBright * 0.72);
-    let top = 0, bot = h - 1, left = 0, right = w - 1;
-    while (top < midY && rowMean[top] < thresh) top++;
-    while (bot > midY && rowMean[bot] < thresh) bot--;
-    while (left < midX && colMean[left] < thresh) left++;
-    while (right > midX && colMean[right] < thresh) right--;
-    const padX = Math.min(25, Math.floor((right - left) * 0.015));
-    const padY = Math.min(25, Math.floor((bot - top) * 0.015));
+    const varOf = arr => {
+      let m = 0; for (let i = 0; i < arr.length; i++) m += arr[i]; m /= Math.max(1, arr.length);
+      let v = 0; for (let i = 0; i < arr.length; i++) { const t = arr[i] - m; v += t * t; }
+      return v / Math.max(1, arr.length);
+    };
+    const hVar = varOf(hCnt) / (sw * sw);
+    const vVar = varOf(vCnt) / (sh * sh);
+
     return {
-      left: Math.min(midX - 50, left + padX),
-      right: Math.max(midX + 50, right - padX),
-      top: Math.min(midY - 50, top + padY),
-      bottom: Math.max(midY + 50, bot - padY)
+      w, h, mean, whiteFrac, darkFrac, isDarkMode, isDigitalScreenshot,
+      isPortrait: h > w * 1.08,
+      verticalTextDominant: vVar > hVar * 1.15
     };
   }
 
-  function detectGrid(gray, bg, w, h) {
-    const paper = findPaperBounds(gray, w, h);
-    const dark = new Uint8Array(w * h);
-    for (let i = 0; i < dark.length; i++) {
-      dark[i] = (bg[i] - gray[i]) > 10 ? 1 : 0;
-    }
-
-    const x0 = paper.left + Math.floor((paper.right - paper.left) * 0.06);
-    const x1 = paper.right - Math.floor((paper.right - paper.left) * 0.06);
-    const spanX = Math.max(1, x1 - x0);
-    const hProj = new Float32Array(h);
-    for (let y = paper.top; y <= paper.bottom; y++) {
-      let hits = 0;
-      const yA = Math.max(0, y - 1), yB = Math.min(h - 1, y + 1);
-      for (let x = x0; x < x1; x++) {
-        if (dark[y * w + x] || dark[yA * w + x] || dark[yB * w + x]) hits++;
+  // Estimate fine skew angle (-6..+6 deg) on a fast 500px downsampled normalized dark map
+  function estimateSkewAngle(gray, bg, w, h) {
+    const sw = Math.min(520, w);
+    const scale = sw / w;
+    const sh = Math.max(1, Math.round(h * scale));
+    const dark = new Uint8Array(sw * sh);
+    for (let y = 0; y < sh; y++) {
+      const sy = Math.min(h - 1, Math.round(y / scale));
+      const soff = sy * w;
+      const doff = y * sw;
+      for (let x = 0; x < sw; x++) {
+        const sx = Math.min(w - 1, Math.round(x / scale));
+        if ((bg[soff + sx] - gray[soff + sx]) > 14) dark[doff + x] = 1;
       }
-      hProj[y] = hits / spanX;
     }
-    let hGroups = groupPeaks(hProj, 0.42, 10)
-      .filter(g => (g.end - g.start) <= 22)
-      .filter(g => g.best > paper.top + 8 && g.best < paper.bottom - 8);
+    let bestAngle = 0, bestScore = -1;
+    const cx = sw / 2, cy = sh / 2;
+    const x0 = Math.floor(sw * 0.08), x1 = Math.floor(sw * 0.92);
+    const y0 = Math.floor(sh * 0.08), y1 = Math.floor(sh * 0.92);
+    const bins = new Int32Array(sh + 40);
+    for (let a = -6.0; a <= 6.01; a += 0.5) {
+      const rad = (a * Math.PI) / 180;
+      const sinA = Math.sin(rad), cosA = Math.cos(rad);
+      bins.fill(0);
+      for (let y = y0; y < y1; y++) {
+        const dy = y - cy;
+        const off = y * sw;
+        for (let x = x0; x < x1; x++) {
+          if (!dark[off + x]) continue;
+          const ry = Math.round((x - cx) * sinA + dy * cosA + cy) + 20;
+          if (ry >= 0 && ry < bins.length) bins[ry]++;
+        }
+      }
+      let score = 0;
+      for (let i = 0; i < bins.length; i++) score += bins[i] * bins[i];
+      if (score > bestScore) { bestScore = score; bestAngle = a; }
+    }
+    return bestAngle;
+  }
 
-    if (hGroups.length < 3) {
-      hGroups = groupPeaks(hProj, 0.32, 10)
-        .filter(g => (g.end - g.start) <= 25)
-        .filter(g => g.best > paper.top + 8 && g.best < paper.bottom - 8);
+  // Build local-illumination-normalized grayscale canvas (eliminates shadows & uneven room light!)
+  function buildNormalizedCanvas(srcCanvas) {
+    const w = srcCanvas.width, h = srcCanvas.height;
+    const ctx = srcCanvas.getContext('2d', { willReadFrequently: true });
+    const imgD = ctx.getImageData(0, 0, w, h);
+    const gray = toGray(imgD);
+    const bg = boxMean(gray, w, h, 18);
+
+    // Compute fine skew angle BEFORE finalizing OCR canvas
+    const skewDeg = estimateSkewAngle(gray, bg, w, h);
+
+    const normC = document.createElement('canvas');
+    normC.width = w; normC.height = h;
+    const nCtx = normC.getContext('2d', { willReadFrequently: true });
+    const outD = nCtx.createImageData(w, h);
+    const out = outD.data;
+    for (let i = 0, p = 0; i < gray.length; i++, p += 4) {
+      const diff = bg[i] - gray[i];
+      let v;
+      if (diff <= 4) v = 255;
+      else v = Math.max(0, Math.round(255 - (diff - 4) * 4.4));
+      out[p] = out[p + 1] = out[p + 2] = v;
+      out[p + 3] = 255;
+    }
+    nCtx.putImageData(outD, 0, 0);
+
+    // Deskew if needed (note: +angle in our projection formula means rotate by +skewDeg to level)
+    let deskewed = normC;
+    if (Math.abs(skewDeg) >= 0.4) {
+      deskewed = rotateCanvasSmall(normC, skewDeg);
+      disposeCanvas(normC);
+    }
+    return { canvas: deskewed, skewDeg: skewDeg };
+  }
+
+  // Detect thin table gridlines on the deskewed normalized canvas and gently erase them so Tesseract
+  // doesn't confuse "|" or "_" with letters; also returns horizontal & vertical line coordinates.
+  function detectAndCleanLines(normCanvas) {
+    const w = normCanvas.width, h = normCanvas.height;
+    const ctx = normCanvas.getContext('2d', { willReadFrequently: true });
+    const imgD = ctx.getImageData(0, 0, w, h);
+    const d = imgD.data;
+
+    // Dark pixel mask on normalized white-background canvas
+    const dark = new Uint8Array(w * h);
+    for (let i = 0, p = 0; i < dark.length; i++, p += 4) {
+      dark[i] = d[p] < 228 ? 1 : 0;
     }
 
-    const hLines = hGroups.map(g => g.best);
-    if (hLines.length < 3) {
-      return { ok: false, reason: 'Could not find table horizontal rows', paper: paper, hLines: hLines, vLines: [] };
+    // Horizontal lines: rows with >32% dark across central 80%
+    const xA = Math.floor(w * 0.10), xB = Math.floor(w * 0.90), spanX = Math.max(1, xB - xA);
+    const hProj = new Float32Array(h);
+    for (let y = 0; y < h; y++) {
+      let s = 0;
+      const y0 = Math.max(0, y - 1), y1 = Math.min(h - 1, y + 1);
+      for (let x = xA; x < xB; x++) {
+        if (dark[y * w + x] || dark[y0 * w + x] || dark[y1 * w + x]) s++;
+      }
+      hProj[y] = s / spanX;
     }
+    const hGroups = [];
+    for (let y = 0; y < h; y++) {
+      if (hProj[y] > 0.32) {
+        if (!hGroups.length || y - hGroups[hGroups.length - 1].end > 6) hGroups.push({ start: y, end: y, best: y, score: hProj[y] });
+        else { const g = hGroups[hGroups.length - 1]; g.end = y; if (hProj[y] > g.score) { g.score = hProj[y]; g.best = y; } }
+      }
+    }
+    const hLines = hGroups.filter(g => (g.end - g.start) <= 20).map(g => g.best);
 
-    const yTop = hLines[0];
-    const yBot = hLines[hLines.length - 1];
-    const tableH = Math.max(1, yBot - yTop);
-
+    // Vertical lines: cols with >32% dark across [yTop..yBot] (or central 80%)
+    const yA = hLines.length >= 2 ? hLines[0] : Math.floor(h * 0.10);
+    const yB = hLines.length >= 2 ? hLines[hLines.length - 1] : Math.floor(h * 0.90);
+    const spanY = Math.max(1, yB - yA);
     const vProj = new Float32Array(w);
-    for (let x = paper.left; x <= paper.right; x++) {
-      let hits = 0;
-      const xa = Math.max(0, x - 3), xb = Math.min(w - 1, x + 3);
-      for (let y = yTop; y <= yBot; y++) {
+    for (let x = 0; x < w; x++) {
+      let s = 0;
+      const x0 = Math.max(0, x - 3), x1 = Math.min(w - 1, x + 3);
+      for (let y = yA; y < yB; y++) {
         const off = y * w;
         let any = 0;
-        for (let k = xa; k <= xb; k++) {
-          if (dark[off + k]) { any = 1; break; }
-        }
-        hits += any;
+        for (let k = x0; k <= x1; k++) { if (dark[off + k]) { any = 1; break; } }
+        s += any;
       }
-      vProj[x] = hits / tableH;
+      vProj[x] = s / spanY;
     }
-    let vGroups = groupPeaks(vProj, 0.45, 10)
-      .filter(g => (g.end - g.start) <= 55)
-      .filter(g => g.best > paper.left + 4 && g.best < paper.right - 4);
-
-    if (vGroups.length < 8) {
-      vGroups = groupPeaks(vProj, 0.35, 10)
-        .filter(g => (g.end - g.start) <= 55)
-        .filter(g => g.best > paper.left + 4 && g.best < paper.right - 4);
+    const vGroups = [];
+    for (let x = 0; x < w; x++) {
+      if (vProj[x] > 0.32) {
+        if (!vGroups.length || x - vGroups[vGroups.length - 1].end > 6) vGroups.push({ start: x, end: x, best: x, score: vProj[x] });
+        else { const g = vGroups[vGroups.length - 1]; g.end = x; if (vProj[x] > g.score) { g.score = vProj[x]; g.best = x; } }
+      }
     }
-
-    const qH = Math.max(40, Math.floor(tableH * 0.25));
-    const yQ1 = yTop + Math.floor(qH / 2);
-    const yQ2 = yBot - Math.floor(qH / 2);
-    const vLines = vGroups.map(g => {
+    const qH = Math.max(30, Math.floor(spanY * 0.25));
+    const yQ1 = yA + Math.floor(qH / 2), yQ2 = yB - Math.floor(qH / 2);
+    const vLineObjs = vGroups.filter(g => (g.end - g.start) <= 36).map(g => {
       const xc = g.best;
       const refine = (ya, yb) => {
-        let bestX = xc, bestScore = -1;
-        const lo = Math.max(paper.left, xc - 14), hi = Math.min(paper.right, xc + 14);
+        let bestX = xc, bestS = -1;
+        const lo = Math.max(0, xc - 14), hi = Math.min(w - 1, xc + 14);
         for (let x = lo; x <= hi; x++) {
-          let s = 0;
+          let sc = 0;
           for (let y = ya; y <= yb; y++) {
             const off = y * w;
-            if (dark[off + x]) s += 2;
-            if (x > 0 && dark[off + x - 1]) s += 1;
-            if (x + 1 < w && dark[off + x + 1]) s += 1;
+            if (dark[off + x]) sc += 2;
+            if (x > 0 && dark[off + x - 1]) sc += 1;
+            if (x + 1 < w && dark[off + x + 1]) sc += 1;
           }
-          if (s > bestScore) { bestScore = s; bestX = x; }
+          if (sc > bestS) { bestS = sc; bestX = x; }
         }
         return bestX;
       };
-      const xQ1 = refine(yTop, Math.min(yBot, yTop + qH));
-      const xQ2 = refine(Math.max(yTop, yBot - qH), yBot);
-      const slope = (xQ2 - xQ1) / Math.max(1, yQ2 - yQ1);
-      const xTop = xQ1 - slope * (yQ1 - yTop);
-      const xBot = xQ2 + slope * (yBot - yQ2);
-      return { x: xc, xTop: xTop, xBot: xBot, score: g.score };
+      const xQ1 = refine(yA, Math.min(yB, yA + qH));
+      const xQ2 = refine(Math.max(yA, yB - qH), yB);
+      const rawSlope = (xQ2 - xQ1) / Math.max(1, yQ2 - yQ1);
+      const slope = Math.max(-0.03, Math.min(0.03, rawSlope));
+      return { x: xc, xTop: xQ1 - slope * (yQ1 - yA), xBot: xQ2 + slope * (yB - yQ2) };
     });
+    const vLines = vLineObjs.map(v => v.x);
 
-    if (vLines.length < 6) {
-      return { ok: false, reason: 'Could not find table columns', paper: paper, hLines: hLines, vLines: vLines };
-    }
-
-    const cleanH = [hLines[0]];
-    for (let i = 1; i < hLines.length; i++) {
-      if (hLines[i] - cleanH[cleanH.length - 1] >= 18) cleanH.push(hLines[i]);
-    }
-
-    return {
-      ok: true,
-      paper: paper,
-      hLines: cleanH,
-      vLines: vLines,
-      yTop: cleanH[0],
-      yBot: cleanH[cleanH.length - 1],
-      xLeft: vLines[0].x,
-      xRight: vLines[vLines.length - 1].x
-    };
-  }
-
-  function colXAtY(vLine, y, yTop, yBot) {
-    const t = Math.max(0, Math.min(1, (y - yTop) / Math.max(1, yBot - yTop)));
-    return Math.round(vLine.xTop + (vLine.xBot - vLine.xTop) * t);
-  }
-
-  function renderCleanCell(gray, bg, w, h, x0, y0, x1, y1, scale) {
-    x0 = Math.max(0, x0); y0 = Math.max(0, y0);
-    x1 = Math.min(w, x1); y1 = Math.min(h, y1);
-    const rawW = x1 - x0, rawH = y1 - y0;
-    if (rawW < 6 || rawH < 8) return null;
-
-    // Strip any residual vertical gridline pixel on the extreme left/right 2px if it runs >65% of cell height
-    while (x1 - x0 > 10) {
-      let colHits = 0;
-      for (let y = y0; y < y1; y++) if ((bg[y * w + x0] - gray[y * w + x0]) > 14) colHits++;
-      if (colHits / rawH > 0.65) x0++; else break;
-    }
-    while (x1 - x0 > 10) {
-      let colHits = 0;
-      for (let y = y0; y < y1; y++) if ((bg[y * w + (x1 - 1)] - gray[y * w + (x1 - 1)]) > 14) colHits++;
-      if (colHits / rawH > 0.65) x1--; else break;
-    }
-
-    // Find tight bounding box of actual ink pixels so tall sparse cells don't have huge blank voids
-    let inkPixels = 0, minX = x1, maxX = x0, minY = y1, maxY = y0;
-    for (let y = y0; y < y1; y++) {
-      const off = y * w;
-      for (let x = x0; x < x1; x++) {
-        if ((bg[off + x] - gray[off + x]) > 18) {
-          inkPixels++;
-          if (x < minX) minX = x;
-          if (x > maxX) maxX = x;
-          if (y < minY) minY = y;
-          if (y > maxY) maxY = y;
-        }
-      }
-    }
-    if (inkPixels < 10 || minX > maxX || minY > maxY) return null;
-
-    // Pad 3px around tight ink bbox (clamped to cell interior)
-    const bx0 = Math.max(x0, minX - 3);
-    const by0 = Math.max(y0, minY - 3);
-    const bx1 = Math.min(x1, maxX + 4);
-    const by1 = Math.min(y1, maxY + 4);
-    const cw = Math.max(1, bx1 - bx0);
-    const ch = Math.max(1, by1 - by0);
-
-    const srcC = document.createElement('canvas');
-    srcC.width = cw;
-    srcC.height = ch;
-    const sCtx = srcC.getContext('2d');
-    const imgD = sCtx.createImageData(cw, ch);
-    const out = imgD.data;
-    for (let y = 0; y < ch; y++) {
-      const off = (by0 + y) * w;
-      for (let x = 0; x < cw; x++) {
-        const idx = off + bx0 + x;
-        const diff = bg[idx] - gray[idx];
-        let v;
-        if (diff <= 4) v = 255;
-        else v = Math.max(0, Math.round(255 - (diff - 4) * 4.4));
-        const p = (y * cw + x) * 4;
-        out[p] = out[p + 1] = out[p + 2] = v;
-        out[p + 3] = 255;
-      }
-    }
-    sCtx.putImageData(imgD, 0, 0);
-
-    if (scale <= 1) return srcC;
-    const dstC = document.createElement('canvas');
-    dstC.width = Math.round(cw * scale);
-    dstC.height = Math.round(ch * scale);
-    const dCtx = dstC.getContext('2d');
-    dCtx.fillStyle = '#ffffff';
-    dCtx.fillRect(0, 0, dstC.width, dstC.height);
-    dCtx.imageSmoothingEnabled = true;
-    dCtx.imageSmoothingQuality = 'high';
-    dCtx.drawImage(srcC, 0, 0, dstC.width, dstC.height);
-    srcC.width = 1; srcC.height = 1;
-    return dstC;
-  }
-
-  function buildVerticalMontage(cellCanvases, padX, padY) {
-    let maxW = 0, totalH = padY;
-    const slots = [];
-    for (const item of cellCanvases) {
-      if (item.canvas.width > maxW) maxW = item.canvas.width;
-      slots.push({
-        colKey: item.colKey,
-        colIdx: item.colIdx,
-        y0: totalH,
-        y1: totalH + item.canvas.height
-      });
-      totalH += item.canvas.height + padY;
-    }
-    const c = document.createElement('canvas');
-    c.width = maxW + padX * 2;
-    c.height = totalH;
-    const ctx = c.getContext('2d');
+    // Only erase thin horizontal divider lines (never straight vertical bars, which clip text on slightly keystoned phone photos!)
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, c.width, c.height);
-    for (let i = 0; i < cellCanvases.length; i++) {
-      ctx.drawImage(cellCanvases[i].canvas, padX, slots[i].y0);
-      cellCanvases[i].canvas.width = 1;
-      cellCanvases[i].canvas.height = 1;
+    for (const g of hGroups) {
+      if ((g.end - g.start) <= 6) ctx.fillRect(0, Math.max(0, g.start - 1), w, (g.end - g.start) + 2);
     }
-    return { canvas: c, slots: slots };
+
+    return { hLines, vLines, vLineObjs, yTop: yA, yBot: yB };
   }
 
-  function extractSlotTexts(ocrData, slots) {
-    const out = {};
-    for (const s of slots) out[s.colKey] = [];
-    const lines = (ocrData && ocrData.lines) ? ocrData.lines : [];
-    for (const line of lines) {
-      const txt = String(line.text || '').replace(/\s+/g, ' ').trim();
-      if (!txt || !line.bbox) continue;
-      const cy = (line.bbox.y0 + line.bbox.y1) / 2;
-      for (const s of slots) {
-        if (cy >= s.y0 - 8 && cy <= s.y1 + 8) {
-          out[s.colKey].push(txt);
-          break;
-        }
-      }
-    }
-    const joined = {};
-    for (const s of slots) {
-      joined[s.colKey] = out[s.colKey].join('\n').trim();
-    }
-    return joined;
-  }
+  // ---- Shared Clinical Cleaners & Initials Converter ----
 
-  function mapColumns(colCount, headerTexts) {
-    const keys = new Array(colCount).fill(null);
-    const used = new Set();
+  function cleanOneLine(s) { return String(s || '').replace(/\s+/g, ' ').trim(); }
 
-    for (let c = 0; c < colCount; c++) {
-      const t = headerTexts['col_' + c] || '';
-      if (!t) continue;
-      for (const m of HEADER_MATCHERS) {
-        if (!used.has(m.key) && m.re.test(t)) {
-          keys[c] = m.key;
-          used.add(m.key);
-          break;
-        }
-      }
-    }
-
-    if (colCount >= 14 && colCount <= 17) {
-      for (let c = 0; c < colCount; c++) {
-        if (!keys[c] && c < CANONICAL_COLS.length && !used.has(CANONICAL_COLS[c])) {
-          keys[c] = CANONICAL_COLS[c];
-          used.add(CANONICAL_COLS[c]);
-        }
-      }
-    }
-
-    if (colCount >= 3 && keys[0] === 'room' && keys[1] !== 'attending' && keys[1] !== 'age_gender') {
-      keys[1] = 'patient_name';
-    }
-
-    for (let c = 0; c < colCount; c++) {
-      if (!keys[c]) keys[c] = 'col_' + c;
-    }
-    return keys;
-  }
-
-  function cleanOneLine(s) {
-    return String(s || '').replace(/\s+/g, ' ').trim();
-  }
-
-  function cleanRoom(s) {
-    let t = cleanOneLine(s).toUpperCase().replace(/\s+/g, '');
-    t = t.replace(/^25(\d{3})/, '2S$1').replace(/^2\$(\d{3})/, '2S$1').replace(/^([12]?[NS])O(\d{2})/, '$10$2');
-    const m = t.match(/([12]?[NS])?(\d{3})(?:[\/\-]?(\d{2}))?/);
-    if (!m) return t;
+  function cleanRoomToken(s) {
+    let t = cleanOneLine(s).toUpperCase().replace(/[^A-Z0-9\/\-]/g, '');
+    t = t.replace(/^25(\d{3})/, '2S$1').replace(/^2\$(\d{3})/, '2S$1')
+      .replace(/^([123]?[NS])O(\d{2})/, '$10$2')
+      .replace(/([\/\-])O(\d)/g, '$10$2')
+      .replace(/([\/\-])(\d)O/g, '$1$20')
+      .replace(/^([123]?[NS]\d{3})101$/, '$1/01');
+    const m = t.match(/^([123]?[NS]|LD|PP|AP|TR)?(\d{3})(?:[\/\-](\d{1,2}))?$/);
+    if (!m) return '';
     const prefix = m[1] || '';
     const num = m[2];
-    const bed = m[3] ? '/' + m[3] : '';
+    if (!prefix && (+num < 100 || +num > 999)) return '';
+    const bed = m[3] ? '/' + m[3].padStart(2, '0') : '';
     return prefix + num + bed;
   }
 
-  function cleanAttending(s) {
-    const t = cleanOneLine(s).replace(/^[^A-Za-z]+/, '').replace(/\b(?:MD|DO|CNM|NP|PA)\b\.?/gi, '').replace(/,+$/, '').trim();
-    const m = t.match(/^([A-Za-z][A-Za-z'\-]{1,20})\s*,/);
-    const out = m ? m[1] : (t.split(/\s+/)[0] || '').replace(/[^A-Za-z'\-]/g, '');
-    return out.length >= 3 ? out : '';
+  function isLikelyRoomWord(raw) {
+    const t = cleanOneLine(raw).toUpperCase().replace(/[^A-Z0-9\/\-]/g, '')
+      .replace(/([\/\-])O(\d)/g, '$10$2').replace(/^([123]?[NS]\d{3})101$/, '$1/01');
+    if (!t || /^(?:19|20)\d{2}$/.test(t)) return false;
+    if (/^(?:[123]?[NS]|25|2\$|LD|PP|AP)\d{3}(?:[\/\-]\d{1,2})?$/.test(t)) return true;
+    return false;
   }
 
-  function cleanAge(s) {
-    const t = cleanOneLine(s);
-    const m = t.match(/(?:^|[^\d])(\d{2})(?=\s*(?:y|yo|y\.o|yr|\/|\.|,|$))/i) || t.match(/\b(\d{2})\b/);
-    if (!m) return '';
-    const n = parseInt(m[1], 10);
-    if (n < 10 || n > 99) return '';
+  function mapRoomToKey(roomRaw, ctx) {
+    const BI = root.OBBoardImport;
+    if (BI && typeof BI.takeRoom === 'function' && ctx && roomRaw) {
+      const norm = roomRaw.replace(/\/\d+$/, '').replace(/^([123]?[NS])(\d{3})$/, '$1 $2');
+      const rr = BI.takeRoom(norm, ctx, null);
+      if (rr && rr.key) return rr.key;
+    }
+    return '';
+  }
+
+  // Convert "Last, First [Middle]" -> 2-letter initials "FI+LI" on-device and discard full name!
+  function nameLineToInitials(line) {
+    const t = cleanOneLine(line).replace(/^[^A-Za-z]+/, '');
+    if (!t) return '';
+    // Match "Last, First" (standard Epic Haiku format)
+    const m = t.match(/^([A-Za-z][A-Za-z'\-]{1,24})\s*,\s*([A-Za-z][A-Za-z'\-]{1,24})/);
+    if (m) {
+      const last = m[1], first = m[2];
+      // Reject clinical/attending words
+      if (/\b(?:MD|DO|CNM|NP|PA|AMH|MOTHER|BABY|L&D|ROOM|PATIENT)\b/i.test(t)) return '';
+      return (first[0] + last[0]).toUpperCase();
+    }
+    return '';
+  }
+
+  function cleanAttendingName(s) {
+    const t = cleanOneLine(s).replace(/^[^A-Za-z]+/, '');
+    const m = t.match(/\b([A-Z][a-zA-Z'\-]{2,22})\s*,\s*[A-Z][A-Za-z\s.\-]{1,24},?\s*(?:MD|DO|CNM|NP|PA)\b/);
+    if (m) return m[1];
+    const m2 = t.match(/^([A-Za-z][A-Za-z'\-]{2,22})\s*,/);
+    if (m2) return m2[1];
+    return '';
+  }
+
+  function scrubText(s) {
+    let t = cleanOneLine(s)
+      .replace(/\blUGR\b/g, 'IUGR')
+      .replace(/\bJUGR\b/g, 'IUGR');
     const PG = root.OBPrivacyGuard;
-    return PG ? PG.safeAge(String(n)) : String(n);
-  }
-
-  function cleanGP(s) {
-    let t = cleanOneLine(s).toUpperCase().replace(/\s+/g, '');
-    t = t.replace(/O/g, '0').replace(/Q/g, '0');
-    const m = t.match(/G(\d{1,2})P(\d{1,4})/);
-    if (m) {
-      let pNum = m[2];
-      if (pNum === '00') pNum = '0';
-      return m[1] + '/' + pNum;
-    }
-    return '';
-  }
-
-  function cleanGA(s) {
-    let t = cleanOneLine(s).toLowerCase().replace(/\s+/g, '');
-    t = t.replace(/o/g, '0').replace(/([234]\d)wa([d]?)/, '$1w4$2').replace(/^j([234]\d)/, '$1');
-    const m = t.match(/(\d{2})\s*w\s*([0-6])\s*d?/);
-    if (m) return m[1] + 'w' + m[2] + 'd';
-    const m2 = t.match(/(\d{2})\s*[+\-\/]\s*([0-6])/);
-    if (m2) return m2[1] + 'w' + m2[2] + 'd';
-    return '';
-  }
-
-  function cleanBloodType(s) {
-    let t = cleanOneLine(s).toUpperCase();
-    t = t.replace(/^0\b/, 'O').replace(/\bP0S\b/, 'POS');
-    const m = t.match(/\b(AB|A|B|O)\s*(POS|NEG|\+|\-)\b/);
-    if (!m) return '';
-    const rh = (m[2] === '+' || m[2] === 'POS') ? 'POS' : 'NEG';
-    return m[1] + ' ' + rh;
-  }
-
-  function cleanBP(s) {
-    const t = cleanOneLine(s);
-    const m = t.match(/(\d{2,3})\s*\/\s*(\d{2,3})/);
-    if (!m) return '';
-    const note = /NOTIF/i.test(t) ? ' (RN notified)' : '';
-    return m[1] + '/' + m[2] + note;
-  }
-
-  function cleanWBC(s) {
-    let t = cleanOneLine(s).replace(/10\s*[*^°x×]\s*3\s*\/?\s*u?L/gi, '').replace(/^[!|iIl1]\s+(?=\d)/, '');
-    const m = t.match(/(\d{1,2}\.\d)/) || t.match(/(\d{1,2})/);
-    if (!m) return '';
-    const val = parseFloat(m[1]);
-    if (val > 45 && m[1].length >= 3) {
-      const fixed = m[1].slice(1);
-      if (parseFloat(fixed) >= 2 && parseFloat(fixed) <= 40) return fixed;
-    }
-    return (val >= 1 && val <= 45) ? m[1] : '';
-  }
-
-  function cleanHgb(s) {
-    const t = cleanOneLine(s);
-    const m = t.match(/(\d{1,2}\.\d)/);
-    if (m) {
-      const val = parseFloat(m[1]);
-      if (val >= 4 && val <= 20) return m[1];
-    }
-    // Handle dropped decimal dot on 7pt print (e.g. "109 g/dL" -> "10.9", "98 g/dL" -> "9.8")
-    const m2 = t.match(/\b(\d{2,3})\s*g\s*\/?\s*d?L/i);
-    if (m2) {
-      const v = parseInt(m2[1], 10) / 10;
-      if (v >= 5 && v <= 19.5) return v.toFixed(1);
-    }
-    return '';
-  }
-
-  function cleanBMI(s) {
-    const t = cleanOneLine(s);
-    const m = t.match(/(\d{2}\.\d{1,2})/);
-    if (m) {
-      const val = parseFloat(m[1]);
-      if (val >= 14 && val <= 85) return m[1];
-    }
-    // Handle dropped decimal dot (e.g. "2571" -> "25.71", "262" -> "26.2")
-    const m4 = t.match(/\b(\d{2})(\d{2})\b/);
-    if (m4 && parseInt(m4[1], 10) >= 15 && parseInt(m4[1], 10) <= 75) return m4[1] + '.' + m4[2];
-    const m3 = t.match(/\b(\d{2})(\d)\b/);
-    if (m3 && parseInt(m3[1], 10) >= 15 && parseInt(m3[1], 10) <= 75) return m3[1] + '.' + m3[2];
-    const m2 = t.match(/\b(\d{2})\b/);
-    if (m2 && parseInt(m2[1], 10) >= 15 && parseInt(m2[1], 10) <= 75) return m2[1];
-    return '';
-  }
-
-  function cleanDelType(s) {
-    const t = cleanOneLine(s);
-    if (!t || !/[A-Za-z]{2,}/.test(t)) return '';
-    if (/c[\-\s]?section|section|transver|ltcs|cesarean/i.test(t)) return 'C-Section';
-    if (/vaginal|nsvd|svd/i.test(t)) return 'Vaginal';
-    return '';
-  }
-
-  function cleanProblem(s) {
-    let t = cleanOneLine(s);
-    t = t.replace(/\(HC\s*Category\)/gi, '').replace(/\bJUGR\b/g, 'IUGR').replace(/\blUGR\b/g, 'IUGR');
+    if (PG && typeof PG.scrubFreeText === 'function') t = PG.scrubFreeText(t);
+    else if (root.OBBoardImport && typeof root.OBBoardImport.stripIdentifiers === 'function') t = root.OBBoardImport.stripIdentifiers(t, {});
     return t.replace(/\s{2,}/g, ' ').trim();
   }
 
-  function cleanSummary(s) {
-    let t = String(s || '')
-      .replace(/\blUGR\b/g, 'IUGR')
-      .replace(/\bJUGR\b/g, 'IUGR')
-      .replace(/\s*\n\s*/g, '; ')
-      .replace(/;{2,}/g, ';')
-      .replace(/\s{2,}/g, ' ')
-      .trim();
-    const PG = root.OBPrivacyGuard;
-    if (PG && typeof PG.scrubFreeText === 'function') {
-      t = PG.scrubFreeText(t);
-    } else if (root.OBBoardImport && typeof root.OBBoardImport.stripIdentifiers === 'function') {
-      t = root.OBBoardImport.stripIdentifiers(t, {});
-    }
-    return t;
-  }
-
-  function extractGBSFromText(s) {
+  function extractGBS(s) {
     const t = String(s || '');
     if (/\bgbs\s*(?:\+|pos(?:itive)?)\b/i.test(t)) return 'pos';
     if (/\bgbs\s*(?:\-|neg(?:ative)?)\b/i.test(t)) return 'neg';
@@ -625,333 +493,814 @@
     return '';
   }
 
-  function mapRoomToKey(roomRaw, ctx) {
-    const BI = root.OBBoardImport;
-    if (BI && typeof BI.takeRoom === 'function' && ctx) {
-      const norm = roomRaw.replace(/\/\d+$/, '').replace(/^([12]?[NS])(\d{3})$/, '$1 $2');
-      const rr = BI.takeRoom(norm, ctx, null);
-      if (rr && rr.key) return rr.key;
-    }
-    return '';
+  function median(arr) {
+    if (!arr.length) return null;
+    const s = arr.slice().sort((a, b) => a - b);
+    const m = Math.floor(s.length / 2);
+    return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
   }
 
-  function inferRowMode(row, key) {
-    const blob = [row.delDate, row.delType, row.problem, row.summary].join(' ');
-    if (/postpartum|ppd\s*#?\d|\bnsvd\s+at\b|deliv/i.test(blob) || (row.delDate && /\d/.test(row.delDate))) {
-      return 'postpartum';
-    }
-    if (key && key.startsWith('2s:')) return 'postpartum';
-    if (/antepartum|observation|primary\s+ltcs|tid\s+nst|oligo/i.test(blob)) return 'antepartum';
-    if (/induction|iol\b|cook'?s?\s*balloon|srom|pitocin|labor/i.test(blob)) return 'labor';
-    return (key && key.startsWith('ld:')) ? 'labor' : 'antepartum';
-  }
-
-  function buildBoardRow(rawCells, ctx) {
-    const roomRaw = cleanRoom(rawCells.room);
-    const attending = cleanAttending(rawCells.attending);
-    const age = cleanAge(rawCells.age_gender);
-    let gp = cleanGP(rawCells.hx);
-    let ga = cleanGA(rawCells.ga);
-    const problem = cleanProblem(rawCells.problem);
-    const delDate = cleanOneLine(rawCells.del_date).replace(/[^\d\/\-]/g, '');
-    const bloodType = cleanBloodType(rawCells.blood_type);
-    const delType = cleanDelType(rawCells.del_type);
-    const bp = cleanBP(rawCells.bp);
-    const wbc = cleanWBC(rawCells.wbc);
-    const hgb = cleanHgb(rawCells.hgb);
-    const bmi = cleanBMI(rawCells.bmi);
-    const summaryRaw = cleanSummary(rawCells.summary);
-    const gbs = extractGBSFromText(summaryRaw);
-
-    if (!gp) {
-      const m = summaryRaw.match(/\bG\s*(\d{1,2})\s*,?\s*P\s*(\d(?:-\d-\d-\d|\d{0,3}))/i);
-      if (m) gp = m[1] + '/' + m[2].replace(/-/g, '');
-    }
-    if (!ga) {
-      const m = summaryRaw.match(/\b(\d{2})\s*[\-\/w]\s*([0-6])(?:\/7|d)?\b/i);
-      if (m) ga = m[1] + 'w' + m[2] + 'd';
-    }
-
-    const key = mapRoomToKey(roomRaw, ctx);
-    const mode = inferRowMode({ delDate, delType, problem, summary: summaryRaw }, key);
-
-    const vitals = [];
-    if (attending) vitals.push('Attg: ' + attending);
-    if (bloodType) vitals.push(bloodType);
-    if (bp) vitals.push('BP ' + bp);
-    if (hgb) vitals.push('Hgb ' + hgb);
-    if (wbc) vitals.push('WBC ' + wbc);
-    if (bmi) vitals.push('BMI ' + bmi);
-    if (delType) vitals.push(delType);
-
-    const parts = [];
-    if (problem) parts.push(problem);
-    if (vitals.length) parts.push(vitals.join(' | '));
-    if (summaryRaw) parts.push(summaryRaw);
-    const summary = parts.join(' — ');
-
-    const notes = ['Patient Name column masked (zero PHI) — replace PT with initials if desired'];
-    if (!key && roomRaw) notes.push('Room ' + roomRaw + ' not matched on this board; set to Unassigned.');
-
-    return {
-      key: key,
-      roomRaw: roomRaw,
-      initials: 'PT',
-      age: age,
-      gp: gp,
-      ga: ga,
-      gbs: gbs,
-      mode: mode,
-      summary: summary,
-      include: true,
-      notes: notes,
-      occupiedBy: '',
-      dup: false,
-      epic: {
-        room: roomRaw,
-        attending: attending,
-        age: age,
-        hx: gp ? ('G' + gp.replace('/', 'P')) : '',
-        ga: ga,
-        problem: problem,
-        delDate: delDate,
-        bloodType: bloodType,
-        delType: delType,
-        bp: bp,
-        wbc: wbc,
-        hgb: hgb,
-        bmi: bmi,
-        gbs: gbs,
-        summary: summaryRaw
+  // Group words into visual lines (sorted top-to-bottom, then left-to-right)
+  function wordsToLines(words) {
+    if (!words.length) return [];
+    const sorted = words.slice().sort((a, b) => (a.yc - b.yc) || (a.x0 - b.x0));
+    const lines = [];
+    for (const w of sorted) {
+      let placed = false;
+      for (let i = lines.length - 1; i >= Math.max(0, lines.length - 4); i--) {
+        const ln = lines[i];
+        const tol = Math.max(10, Math.min(ln.h, w.h) * 0.65);
+        if (Math.abs(w.yc - ln.yc) <= tol) {
+          ln.words.push(w);
+          ln.yc = (ln.yc * (ln.words.length - 1) + w.yc) / ln.words.length;
+          ln.y0 = Math.min(ln.y0, w.y0);
+          ln.y1 = Math.max(ln.y1, w.y1);
+          placed = true;
+          break;
+        }
       }
-    };
+      if (!placed) lines.push({ yc: w.yc, y0: w.y0, y1: w.y1, h: w.h, words: [w] });
+    }
+    lines.sort((a, b) => a.y0 - b.y0);
+    for (const ln of lines) {
+      ln.words.sort((a, b) => a.x0 - b.x0);
+      ln.text = ln.words.map(w => w.text).join(' ').replace(/\s+/g, ' ').trim();
+    }
+    return lines;
   }
 
-  function buildMaskedPreviewDataUrl(srcCanvas, grid, nameColIdx) {
-    const maxW = 900;
+  function extractWords(ocrData) {
+    const raw = (ocrData && ocrData.words) ? ocrData.words : [];
+    const out = [];
+    for (const w of raw) {
+      const txt = cleanOneLine(w.text);
+      if (!txt || !w.bbox) continue;
+      const b = w.bbox;
+      out.push({
+        text: txt,
+        x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1,
+        xc: (b.x0 + b.x1) / 2,
+        yc: (b.y0 + b.y1) / 2,
+        w: Math.max(1, b.x1 - b.x0),
+        h: Math.max(1, b.y1 - b.y0),
+        conf: w.confidence || 0
+      });
+    }
+    return out;
+  }
+
+  function buildMaskedPreview(srcCanvas, maskRects) {
+    const maxW = 860;
     const scale = Math.min(1, maxW / srcCanvas.width);
     const pw = Math.round(srcCanvas.width * scale);
     const ph = Math.round(srcCanvas.height * scale);
     const prev = document.createElement('canvas');
-    prev.width = pw;
-    prev.height = ph;
+    prev.width = pw; prev.height = ph;
     const pCtx = prev.getContext('2d');
     pCtx.drawImage(srcCanvas, 0, 0, pw, ph);
 
-    if (grid && grid.ok && nameColIdx >= 0 && nameColIdx + 1 < grid.vLines.length) {
-      const vl = grid.vLines[nameColIdx];
-      const vr = grid.vLines[nameColIdx + 1];
-      const xL = Math.min(vl.xTop, vl.xBot) * scale - 2;
-      const xR = Math.max(vr.xTop, vr.xBot) * scale + 2;
-      const yT = grid.hLines[1] * scale;
-      const yB = grid.yBot * scale;
+    for (const r of (maskRects || [])) {
+      const x = r.x * scale, y = r.y * scale, rw = r.w * scale, rh = r.h * scale;
       pCtx.fillStyle = '#0f172a';
-      pCtx.fillRect(xL, yT, Math.max(12, xR - xL), Math.max(12, yB - yT));
+      pCtx.fillRect(x, y, Math.max(10, rw), Math.max(10, rh));
       pCtx.save();
-      pCtx.translate((xL + xR) / 2, (yT + yB) / 2);
-      pCtx.rotate(-Math.PI / 2);
       pCtx.fillStyle = '#f8fafc';
-      pCtx.font = 'bold 13px -apple-system, BlinkMacSystemFont, sans-serif';
+      pCtx.font = 'bold 11px -apple-system, BlinkMacSystemFont, sans-serif';
       pCtx.textAlign = 'center';
       pCtx.textBaseline = 'middle';
-      pCtx.fillText('PATIENT NAME MASKED (NOT READ)', 0, 0);
+      if (rh > rw * 2) {
+        pCtx.translate(x + rw / 2, y + rh / 2);
+        pCtx.rotate(-Math.PI / 2);
+        pCtx.fillText('PATIENT NAME MASKED', 0, 0);
+      } else {
+        pCtx.fillText('NAME MASKED', x + rw / 2, y + rh / 2);
+      }
       pCtx.restore();
     }
     const url = prev.toDataURL('image/jpeg', 0.72);
-    prev.width = 1; prev.height = 1;
+    disposeCanvas(prev);
     return url;
   }
 
-  async function loadImageToCanvas(file) {
-    let bmp = null;
-    let objUrl = null;
+  // ---- MODE 2: Epic Haiku iPhone Screenshot Parser ----
+
+  async function scanHaikuScreenshot(srcCanvas, isDarkMode, boardCtx, worker, onProgress) {
+    if (onProgress) onProgress(0.32, 'Detected Epic Haiku screenshot — reading patient cards...');
+    let procC = srcCanvas;
+    let ownsProc = false;
+    if (isDarkMode) {
+      procC = document.createElement('canvas');
+      procC.width = srcCanvas.width; procC.height = srcCanvas.height;
+      const pCtx = procC.getContext('2d');
+      pCtx.filter = 'invert(100%) grayscale(100%)';
+      pCtx.drawImage(srcCanvas, 0, 0);
+      ownsProc = true;
+    }
+
     try {
-      if (typeof self.createImageBitmap === 'function') {
-        bmp = await self.createImageBitmap(file);
-      } else {
-        objUrl = URL.createObjectURL(file);
-        bmp = await new Promise((resolve, reject) => {
-          const im = new Image();
-          im.onload = () => resolve(im);
-          im.onerror = () => reject(new Error('Could not decode image'));
-          im.src = objUrl;
+      await worker.setParameters({ tessedit_pageseg_mode: '11' });
+      const res = await worker.recognize(procC);
+      const words = extractWords(res.data);
+      const W = procC.width, H = procC.height;
+
+      // Find all Room/Bed anchors (e.g. "2S222/01", "N226/01") in the left half of the screenshot
+      const anchors = [];
+      for (const w of words) {
+        if (w.x0 > W * 0.45) continue;
+        if (isLikelyRoomWord(w.text)) {
+          const room = cleanRoomToken(w.text);
+          if (room) anchors.push({ room, x0: w.x0, y0: w.y0, y1: w.y1, yc: w.yc });
+        }
+      }
+      // Deduplicate anchors within 25px vertically
+      anchors.sort((a, b) => a.yc - b.yc);
+      const uniq = [];
+      for (const a of anchors) {
+        if (!uniq.length || a.yc - uniq[uniq.length - 1].yc > 28) uniq.push(a);
+      }
+
+      if (!uniq.length) return null; // Fall back if not Haiku
+
+      // Estimate card height from median spacing between consecutive room anchors
+      const gaps = [];
+      for (let i = 1; i < uniq.length; i++) gaps.push(uniq[i].yc - uniq[i - 1].yc);
+      const cardH = gaps.length ? median(gaps) : Math.round(H / Math.max(2, uniq.length));
+
+      const rows = [];
+      const maskRects = [];
+      const PG = root.OBPrivacyGuard;
+
+      for (let i = 0; i < uniq.length; i++) {
+        const a = uniq[i];
+        const yTop = i === 0 ? Math.max(0, a.yc - cardH * 0.48) : (uniq[i - 1].yc + a.yc) / 2;
+        const yBot = i === uniq.length - 1 ? Math.min(H, a.yc + cardH * 0.58) : (a.yc + uniq[i + 1].yc) / 2;
+
+        // Mask the top-left patient name area on preview
+        maskRects.push({ x: 8, y: Math.max(0, yTop + 4), w: Math.round(W * 0.58), h: Math.max(24, Math.round(a.y0 - yTop - 6)) });
+
+        const cardWords = words.filter(w => w.yc >= yTop && w.yc <= yBot);
+        const topWords = cardWords.filter(w => w.yc < a.y0 + 2);
+        const midWords = cardWords.filter(w => Math.abs(w.yc - a.yc) <= Math.max(18, (a.y1 - a.y0) * 1.2));
+        const botWords = cardWords.filter(w => w.yc > a.y1 + 4);
+
+        const topLeftText = wordsToLines(topWords.filter(w => w.xc < W * 0.68)).map(l => l.text).join(' ');
+        const topRightText = wordsToLines(topWords.filter(w => w.xc >= W * 0.60)).map(l => l.text).join(' ');
+        const midText = wordsToLines(midWords).map(l => l.text).join(' ');
+        const botText = wordsToLines(botWords).map(l => l.text).join(' ');
+
+        // Convert top-left patient name to 2-letter initials ONLY and discard full name immediately!
+        const initials = nameLineToInitials(topLeftText) || 'PT';
+
+        // Extract Age from top-right ("22 y.o. F")
+        let age = '';
+        const cardTopAll = wordsToLines(topWords).map(l => l.text).join(' ');
+        const ageM = cardTopAll.match(/(?:^|[^\d])(\d{2})\s*(?:[yv]\.?\s*[o0]\.?|yo|yr)/i) || topRightText.match(/(?:^|[^\d])(\d{2})(?=[^\d]|$)/);
+        if (ageM && +ageM[1] >= 10 && +ageM[1] <= 99) {
+          age = PG ? PG.safeAge(ageM[1]) : ageM[1];
+        }
+
+        // Extract Attending from bottom-right ("Scales, James A, MD")
+        const attending = cleanAttendingName(botText);
+
+        // Unit & Mode from middle line ("2S222/01 - AMH MOTHER/BABY" or "N226/01 - AMH L&D")
+        const key = mapRoomToKey(a.room, boardCtx);
+        let unitTag = '';
+        let mode = key && key.startsWith('2s:') ? 'postpartum' : 'labor';
+        if (/mother\s*\/\s*baby|postpartum|pp\b/i.test(midText)) { mode = 'postpartum'; unitTag = 'Mother/Baby'; }
+        else if (/l\s*&\s*d|labor/i.test(midText)) { mode = 'labor'; unitTag = 'L&D'; }
+        else if (/antepartum|ap\b/i.test(midText)) { mode = 'antepartum'; unitTag = 'Antepartum'; }
+
+        const summaryParts = [];
+        if (attending) summaryParts.push('Attending: ' + attending);
+        if (unitTag) summaryParts.push(unitTag);
+        const summary = summaryParts.join(' — ');
+
+        const notes = [];
+        if (initials === 'PT') notes.push('Patient name redacted/not read — replace PT with initials if desired');
+        else notes.push('Patient name converted on-device to initials (' + initials + ') & discarded');
+        if (!key) notes.push('Room ' + a.room + ' is not on this board; set to Unassigned.');
+
+        rows.push({
+          key: key,
+          roomRaw: a.room,
+          initials: initials,
+          age: age,
+          gp: '',
+          ga: '',
+          gbs: '',
+          mode: mode,
+          summary: summary,
+          include: true,
+          notes: notes,
+          occupiedBy: '',
+          dup: false,
+          epic: {
+            room: a.room,
+            attending: attending,
+            age: age,
+            hx: '', ga: '', problem: '', delDate: '', bloodType: '', delType: '', bp: '', wbc: '', hgb: '', bmi: '', gbs: '',
+            summary: unitTag
+          }
         });
       }
-      const natW = bmp.width || bmp.naturalWidth;
-      const natH = bmp.height || bmp.naturalHeight;
-      let targetW = natW;
-      if (natW > 2500) targetW = 2400;
-      else if (natW < 1800) targetW = Math.min(2200, Math.round(natW * 1.5));
-      const scale = targetW / natW;
-      const targetH = Math.round(natH * scale);
-      const canvas = document.createElement('canvas');
-      canvas.width = targetW;
-      canvas.height = targetH;
-      const ctx = canvas.getContext('2d', { willReadFrequently: true });
-      ctx.drawImage(bmp, 0, 0, targetW, targetH);
-      return canvas;
+
+      const maskedPreviewUrl = buildMaskedPreview(procC, maskRects);
+      return {
+        mode: 'haiku',
+        rows: rows,
+        maskedPreviewUrl: maskedPreviewUrl,
+        diag: 'Epic Haiku card mode · ' + rows.length + ' card' + (rows.length === 1 ? '' : 's') + ' detected · Names converted to initials / masked'
+      };
     } finally {
-      if (bmp && typeof bmp.close === 'function') { try { bmp.close(); } catch (e) {} }
-      if (objUrl) { try { URL.revokeObjectURL(objUrl); } catch (e) {} }
+      if (ownsProc) disposeCanvas(procC);
     }
   }
 
-  async function scanEpicPhoto(file, boardCtx, onProgress) {
-    const t0 = performance.now();
-    let workCanvas = null;
-    let gray = null;
-    let bg = null;
+  // ---- MODE 1: Printed Epic OB Hospitalist Sheet (Room-Anchored Semantic Parser) ----
 
-    try {
-      if (onProgress) onProgress(0.03, 'Preparing photo on device...');
-      workCanvas = await loadImageToCanvas(file);
-      const w = workCanvas.width, h = workCanvas.height;
-      const ctx2d = workCanvas.getContext('2d', { willReadFrequently: true });
+  function findRoomAnchors(words, W) {
+    // Allow rooms in the left 32% of the image; also merge split tokens like "2S" + "268/01" or "N" + "226/01"
+    const leftWords = words.filter(w => w.x0 < W * 0.32).sort((a, b) => (a.yc - b.yc) || (a.x0 - b.x0));
+    const candidates = [];
 
-      if (onProgress) onProgress(0.08, 'Detecting Epic table grid...');
-      const imgData = ctx2d.getImageData(0, 0, w, h);
-      gray = toGrayscale(imgData);
-      bg = boxMean(gray, w, h, 15);
-      const grid = detectGrid(gray, bg, w, h);
-
-      const worker = await getWorker(onProgress);
-
-      if (!grid.ok) {
-        throw new Error('Could not detect the Epic table grid (' + grid.reason + '). Make sure the full printed table is flat and well-lit.');
+    for (let i = 0; i < leftWords.length; i++) {
+      const w = leftWords[i];
+      if (isLikelyRoomWord(w.text)) {
+        const room = cleanRoomToken(w.text);
+        if (room) candidates.push({ room, x0: w.x0, x1: w.x1, y0: w.y0, y1: w.y1, yc: w.yc });
+        continue;
       }
-
-      const colCount = grid.vLines.length - 1;
-      const rowCount = grid.hLines.length - 2;
-
-      if (onProgress) onProgress(0.28, 'Reading table headers & locating Patient Name column...');
-      const hy0 = grid.hLines[0] + 2;
-      const hy1 = grid.hLines[1] - 2;
-      const hyMid = (hy0 + hy1) / 2;
-      const headerCells = [];
-      for (let c = 0; c < colCount; c++) {
-        const x0 = colXAtY(grid.vLines[c], hyMid, grid.yTop, grid.yBot) + 3;
-        const x1 = colXAtY(grid.vLines[c + 1], hyMid, grid.yTop, grid.yBot) - 3;
-        if (x1 - x0 < 12) continue;
-        const cellC = renderCleanCell(gray, bg, w, h, x0, hy0, x1, hy1, 2.0);
-        if (cellC) headerCells.push({ colKey: 'col_' + c, colIdx: c, canvas: cellC });
-      }
-      let headerTexts = {};
-      if (headerCells.length) {
-        const hm = buildVerticalMontage(headerCells, 24, 24);
-        const hRes = await worker.recognize(hm.canvas);
-        headerTexts = extractSlotTexts(hRes.data, hm.slots);
-        hm.canvas.width = 1; hm.canvas.height = 1;
-      }
-
-      const colKeys = mapColumns(colCount, headerTexts);
-      const nameColIdx = colKeys.indexOf('patient_name');
-
-      // IMMEDIATELY MASK THE PATIENT NAME COLUMN BEFORE ANY ROW OCR
-      if (nameColIdx >= 0 && nameColIdx + 1 < grid.vLines.length) {
-        const vl = grid.vLines[nameColIdx];
-        const vr = grid.vLines[nameColIdx + 1];
-        const mx0 = Math.max(0, Math.min(vl.xTop, vl.xBot) - 2);
-        const mx1 = Math.min(w, Math.max(vr.xTop, vr.xBot) + 2);
-        ctx2d.fillStyle = '#ffffff';
-        ctx2d.fillRect(mx0, grid.hLines[1], mx1 - mx0, grid.yBot - grid.hLines[1]);
-        for (let y = grid.hLines[1]; y < grid.yBot; y++) {
-          const off = y * w;
-          for (let x = mx0; x < mx1; x++) {
-            gray[off + x] = 255;
-            bg[off + x] = 255;
+      // Check if prefix ("2S", "2N", "N", "S") + adjacent room number ("268/01", "226/01") on same line
+      if (/^(?:[123]?[NS]|25|LD|PP|AP)$/i.test(w.text) && i + 1 < leftWords.length) {
+        const nxt = leftWords[i + 1];
+        if (Math.abs(nxt.yc - w.yc) <= 14 && (nxt.x0 - w.x1) <= 22 && /^\d{3}(?:[\/\-]\d{1,2})?$/.test(nxt.text)) {
+          const room = cleanRoomToken(w.text + nxt.text);
+          if (room) {
+            candidates.push({ room, x0: w.x0, x1: nxt.x1, y0: Math.min(w.y0, nxt.y0), y1: Math.max(w.y1, nxt.y1), yc: (w.yc + nxt.yc) / 2 });
+            i++;
           }
         }
       }
+    }
 
-      const maskedPreviewUrl = buildMaskedPreviewDataUrl(workCanvas, grid, nameColIdx);
+    if (!candidates.length) return [];
 
-      const rows = [];
-      for (let r = 0; r < rowCount; r++) {
-        const ry0 = grid.hLines[r + 1] + 2;
-        const ry1 = grid.hLines[r + 2] - 2;
-        if (ry1 - ry0 < 14) continue;
-        const ryMid = (ry0 + ry1) / 2;
+    // Cluster by x0 (true Room/Bed column shares almost identical x0)
+    const medX0 = median(candidates.map(c => c.x0));
+    const aligned = candidates.filter(c => Math.abs(c.x0 - medX0) <= Math.max(90, W * 0.08));
+    aligned.sort((a, b) => a.yc - b.yc);
 
-        if (onProgress) {
-          const pct = 0.34 + 0.62 * (r / Math.max(1, rowCount));
-          onProgress(pct, 'Reading row ' + (r + 1) + ' of ' + rowCount + ' (Patient Name skipped)...');
-        }
+    // Deduplicate within 22px vertically
+    const uniq = [];
+    for (const a of aligned) {
+      if (!uniq.length || a.yc - uniq[uniq.length - 1].yc > 22) uniq.push(a);
+    }
+    return uniq;
+  }
 
-        const cellTexts = {};
-        let anyCell = false;
-        await worker.setParameters({ tessedit_pageseg_mode: '6' });
-        for (let c = 0; c < colCount; c++) {
-          const key = colKeys[c];
-          if (key === 'patient_name' || key === 'blank') continue;
-          const isWide = (key === 'summary' || key === 'problem');
-          const yRef = isWide ? ryMid : Math.min(ry1, ry0 + 18);
-          let x0 = colXAtY(grid.vLines[c], yRef, grid.yTop, grid.yBot) + 1;
-          let x1 = colXAtY(grid.vLines[c + 1], yRef, grid.yTop, grid.yBot) - 1;
-          if (key === 'room') x1 = Math.min(x1, x0 + Math.round((x1 - x0) * 0.72));
-          if (x1 - x0 < 10) continue;
-          const scale = isWide ? 2.0 : 3.0;
-          const cellY1 = (isWide || key === 'del_type' || key === 'bp' || key === 'wbc' || key === 'attending') ? ry1 : Math.min(ry1, ry0 + 48);
-          const cellC = renderCleanCell(gray, bg, w, h, x0, ry0, x1, cellY1, scale);
-          if (!cellC) continue;
-          anyCell = true;
-          const pad = 22;
-          const padded = document.createElement('canvas');
-          padded.width = cellC.width + pad * 2;
-          padded.height = cellC.height + pad * 2;
-          const pCtx = padded.getContext('2d');
-          pCtx.fillStyle = '#ffffff';
-          pCtx.fillRect(0, 0, padded.width, padded.height);
-          pCtx.drawImage(cellC, pad, pad);
-          cellC.width = 1; cellC.height = 1;
+  function parsePrintedWords(words, W, H, linesInfo, boardCtx) {
+    const anchors = findRoomAnchors(words, W);
+    if (!anchors.length) return null;
 
-          const rCell = await worker.recognize(padded);
-          padded.width = 1; padded.height = 1;
-          cellTexts[key] = String((rCell && rCell.data && rCell.data.text) || '').trim();
-        }
-        if (!anyCell) continue;
+    // Locate header row (if present) and footer ("Patients:", "Page", "Printed by")
+    const headerWords = words.filter(w => w.yc < anchors[0].y0 - 4 && /^(?:room|bed|patient|name|attending|age|hx|ga|problem|blood|bp|wbc|hgb|bmi|summary)/i.test(w.text));
+    const headerY1 = headerWords.length ? Math.max(...headerWords.map(w => w.y1)) : 0;
 
-        const rowObj = buildBoardRow(cellTexts, boardCtx);
-        if (rowObj.roomRaw || rowObj.gp || rowObj.ga || rowObj.summary) {
-          rows.push(rowObj);
+    const footerWords = words.filter(w => w.y0 > anchors[anchors.length - 1].y1 + 10 && /^(?:patients:?|page|printed)$/i.test(w.text));
+    const footerY0 = footerWords.length ? Math.min(...footerWords.map(w => w.y0)) - 6 : H;
+
+    // Determine Patient Name x-band [nameX0, nameX1] to drop completely (Zero-PHI defense-in-depth)
+    const roomRightX = Math.max(...anchors.map(a => a.x1));
+    let nameX0 = roomRightX + 4;
+    let nameX1 = roomRightX + Math.round(W * 0.075);
+
+    const hAtt = headerWords.find(w => /^attending$/i.test(w.text));
+    const hName = headerWords.find(w => /^(?:patient|name)$/i.test(w.text));
+    if (hAtt && hAtt.x0 > nameX0 + 15) {
+      nameX1 = hAtt.x0 - 4;
+    } else if (hName && hName.x1 > nameX0 + 15) {
+      nameX1 = Math.max(nameX1, hName.x1 + 12);
+    } else if (linesInfo && linesInfo.vLines && linesInfo.vLines.length >= 3) {
+      // Find vertical line immediately right of roomRightX and the one after it
+      const vAfter = linesInfo.vLines.filter(vx => vx >= roomRightX - 8);
+      if (vAfter.length >= 2 && (vAfter[1] - vAfter[0]) >= W * 0.025 && (vAfter[1] - vAfter[0]) <= W * 0.14) {
+        nameX0 = vAfter[0];
+        nameX1 = vAfter[1];
+      }
+    }
+
+    // Filter out header, footer, and ALL words inside the Patient Name x-band
+    const bodyWords = words.filter(w =>
+      w.yc >= Math.max(headerY1 + 2, anchors[0].y0 - 22) &&
+      w.yc <= footerY0 &&
+      !(w.xc >= nameX0 && w.xc <= nameX1)
+    );
+
+    // Dynamically learn column x-zones from semantic tokens across the sheet!
+    const xAge = median(bodyWords.filter(w => /^(?:y\.?o\.?|yo)$/i.test(w.text)).map(w => w.x0));
+    const xHx = median(bodyWords.filter(w => /^G\d{1,2}P\d{1,4}$/i.test(w.text.replace(/O/gi, '0'))).map(w => w.xc));
+    const xGA = median(bodyWords.filter(w => /^[234]\d[wW][0-6][dD]?$/.test(w.text)).map(w => w.xc));
+    const xBlood = median(bodyWords.filter(w => /^(?:POS|NEG)$/i.test(w.text)).map(w => w.xc));
+    const xBP = median(bodyWords.filter(w => /^(?:8\d|9\d|1\d{2}|2\d{2})\/(?:[4-9]\d|1[0-3]\d)$/.test(w.text)).map(w => w.xc));
+    const xHgb = median(bodyWords.filter(w => /^g\/d[lL]$/i.test(w.text)).map(w => w.xc));
+
+    // Estimate BMI & Summary boundaries dynamically
+    const hBmi = headerWords.find(w => /^bmi$/i.test(w.text));
+    const hSum = headerWords.find(w => /^summary$/i.test(w.text));
+    const hProb = headerWords.find(w => /^problem$/i.test(w.text));
+
+    let xBmiCenter = hBmi ? hBmi.xc : (xHgb ? xHgb + W * 0.036 : (xBP ? xBP + W * 0.115 : W * 0.67));
+    let xSummaryStart = hSum ? (hSum.x0 - 8) : (xBmiCenter + W * 0.025);
+    let xProbStart = hProb ? (hProb.x0 - 6) : (xGA ? xGA + W * 0.022 : (xHx ? xHx + W * 0.065 : W * 0.36));
+    let xProbEnd = xBlood ? (xBlood - W * 0.048) : (xBP ? xBP - W * 0.11 : W * 0.46);
+    if (xProbEnd <= xProbStart + 40) xProbEnd = xProbStart + Math.round(W * 0.10);
+
+    // Refine xBmiCenter from actual decimal numbers between xHgb/xBP and xSummaryStart
+    const bmiCands = bodyWords.filter(w => w.xc > (xBP || W * 0.50) + W * 0.06 && w.xc < xSummaryStart + W * 0.04 && /^([1-7]\d\.\d{1,2})$/.test(w.text));
+    if (bmiCands.length >= 2) {
+      xBmiCenter = median(bmiCands.map(w => w.xc));
+      if (!hSum) xSummaryStart = Math.max(xSummaryStart, Math.max(...bmiCands.map(w => w.x1)) + 8);
+    }
+
+    // Compute row vertical boundaries [rowTop[i] .. rowBot[i]]
+    const hLines = (linesInfo && linesInfo.hLines) ? linesInfo.hLines : [];
+    const rowTops = anchors.map((a, i) => {
+      const above = hLines.filter(y => y <= a.y0 + 3 && y >= a.y0 - 24);
+      if (above.length) return above[above.length - 1];
+      return Math.max(headerY1 + 1, a.y0 - 12);
+    });
+    const rowBots = anchors.map((a, i) => {
+      if (i + 1 < anchors.length) return rowTops[i + 1];
+      const below = hLines.filter(y => y > a.y1 + 8 && y <= footerY0 + 10);
+      return below.length ? below[below.length - 1] : footerY0;
+    });
+
+    const PG = root.OBPrivacyGuard;
+    const rows = [];
+
+    for (let i = 0; i < anchors.length; i++) {
+      const a = anchors[i];
+      const y0 = rowTops[i], y1 = rowBots[i];
+      const rw = bodyWords.filter(w => w.yc >= y0 && w.yc < y1);
+      const rwTop = rw.filter(w => w.yc <= y0 + Math.min(85, Math.max(40, (y1 - y0) * 0.85)));
+
+      // Extract structured fields semantically!
+      const leftZone = rwTop.filter(w => w.xc > nameX1 && w.xc < xSummaryStart);
+      const leftText = wordsToLines(leftZone).map(l => l.text).join(' ');
+
+      // 1. Age
+      let age = '';
+      const ageZone = xAge ? rwTop.filter(w => Math.abs(w.xc - xAge) < W * 0.06) : leftZone;
+      const ageTxt = wordsToLines(ageZone).map(l => l.text).join(' ');
+      const mAge = ageTxt.match(/(?:^|[^\d])(\d{2})\s*(?:[yv]\.?\s*[o0]\.?|yo|yr|\/?\s*F\b)/i) || leftText.match(/(?:^|[^\d])(\d{2})\s*(?:[yv]\.?\s*[o0]\.?|yo)/i);
+      if (mAge && +mAge[1] >= 10 && +mAge[1] <= 99) age = PG ? PG.safeAge(mAge[1]) : mAge[1];
+
+      // 2. G/P (Hx)
+      let gp = '';
+      const mGP = leftText.replace(/G\s*(\d+)\s*P\s*O/gi, 'G$1P0').match(/\bG\s*(\d{1,2})\s*P\s*(\d{1,4})\b/i);
+      if (mGP) {
+        let pNum = mGP[2];
+        if (pNum === '00') pNum = '0';
+        gp = mGP[1] + '/' + pNum;
+      }
+
+      // 3. EGA (GA)
+      let ga = '';
+      const gaZone = xGA ? rwTop.filter(w => Math.abs(w.xc - xGA) < W * 0.045) : leftZone;
+      const gaTxt = wordsToLines(gaZone).map(l => l.text).join(' ').replace(/([234]\d)wa([d]?)/gi, '$1w4$2');
+      const mGA = gaTxt.match(/\b([1-4]\d)\s*[wW]\s*([0-6])\s*[dD]?\b/) || leftText.match(/\b([1-4]\d)\s*[wW]\s*([0-6])\s*[dD]?\b/);
+      if (mGA) ga = mGA[1] + 'w' + mGA[2] + 'd';
+
+      // 4. Blood Type
+      let bloodType = '';
+      const btZone = xBlood ? rwTop.filter(w => Math.abs(w.xc - xBlood) < W * 0.05) : leftZone;
+      const btTxt = wordsToLines(btZone).map(l => l.text).join(' ').toUpperCase().replace(/\b0\s*(POS|NEG)/g, 'O $1').replace(/P0S/g, 'POS');
+      const mBT = btTxt.match(/\b(AB|A|B|O)\s*(POS|NEG)\b/) || leftText.toUpperCase().match(/\b(AB|A|B|O)\s*(POS|NEG)\b/);
+      if (mBT) bloodType = mBT[1] + ' ' + mBT[2];
+
+      // 5. BP
+      let bp = '';
+      const bpZone = xBP ? rw.filter(w => Math.abs(w.xc - xBP) < W * 0.055) : rw;
+      const bpTxt = wordsToLines(bpZone).map(l => l.text).join(' ');
+      const mBP = bpTxt.match(/\b(8\d|9\d|1\d{2}|2\d{2})\s*\/\s*([4-9]\d|1[0-3]\d)\b/) || leftText.match(/\b(8\d|9\d|1\d{2}|2\d{2})\s*\/\s*([4-9]\d|1[0-3]\d)\b/);
+      if (mBP) bp = mBP[1] + '/' + mBP[2] + (/NOTIF/i.test(bpTxt) ? ' (RN notified)' : '');
+
+      // 6. WBC
+      let wbc = '';
+      const wbcZone = xBP ? rwTop.filter(w => w.xc > xBP + W * 0.015 && w.xc < (xHgb || xBmiCenter) - W * 0.01) : leftZone;
+      const wbcTxt = wordsToLines(wbcZone).map(l => l.text).join(' ').replace(/10\s*[*^°x×]\s*3\s*\/?\s*u?L/gi, '').replace(/^[!|iIl1]\s+(?=\d)/, '');
+      const mWBC = wbcTxt.match(/(\d{1,2}\.\d)/) || wbcTxt.match(/\b(\d{1,2})\b/);
+      if (mWBC) {
+        let v = parseFloat(mWBC[1]);
+        if (v > 45 && mWBC[1].length >= 3) { const fix = mWBC[1].slice(1); if (parseFloat(fix) >= 2 && parseFloat(fix) <= 40) wbc = fix; }
+        else if (v >= 1 && v <= 45) wbc = mWBC[1];
+      }
+
+      // 7. Hgb
+      let hgb = '';
+      const hgbZone = xHgb ? rwTop.filter(w => Math.abs(w.xc - xHgb) < W * 0.04) : leftZone;
+      const hgbTxt = wordsToLines(hgbZone).map(l => l.text).join(' ');
+      const mHgb = hgbTxt.match(/(\d{1,2}\.\d)\s*(?:g\/?d?L)?/i) || leftText.match(/(\d{1,2}\.\d)\s*g\/?dL/i);
+      if (mHgb && parseFloat(mHgb[1]) >= 4 && parseFloat(mHgb[1]) <= 20) hgb = mHgb[1];
+      else {
+        const mHgb2 = hgbTxt.match(/\b(\d{2,3})\s*g\/?d?L/i);
+        if (mHgb2) { const v = parseInt(mHgb2[1], 10) / 10; if (v >= 5 && v <= 19.5) hgb = v.toFixed(1); }
+      }
+
+      // 8. BMI
+      let bmi = '';
+      const bmiZone = rwTop.filter(w => Math.abs(w.xc - xBmiCenter) < W * 0.035 && (!xHgb || w.xc > xHgb + W * 0.015));
+      const bmiTxt = wordsToLines(bmiZone).map(l => l.text).join(' ');
+      const mBmi = bmiTxt.match(/\b([1-7]\d\.\d{1,2})\b/);
+      if (mBmi) bmi = mBmi[1];
+      else {
+        const mBmi4 = bmiTxt.match(/\b([1-7]\d)(\d{2})\b/);
+        if (mBmi4) bmi = mBmi4[1] + '.' + mBmi4[2];
+        else {
+          const mBmi3 = bmiTxt.match(/\b([1-7]\d)(\d)\b/);
+          if (mBmi3) bmi = mBmi3[1] + '.' + mBmi3[2];
         }
       }
 
-      if (onProgress) onProgress(1.0, 'Done! Parsed ' + rows.length + ' rows on device.');
+      // 9. Del Type & Del Date
+      let delType = '';
+      if (/c[\-\s]?section|transver|ltcs/i.test(leftText)) delType = 'C-Section';
+      else if (/vaginal|spontan/i.test(leftText)) delType = 'Vaginal';
 
+      let delDate = '';
+      const mDate = leftText.match(/\b(0?\d|1[0-2])\/(0?\d|[12]\d|3[01])(?:\/\d{2,4})?\b/);
+      if (mDate) delDate = mDate[0];
+
+      // 10. Attending
+      const attEnd = xAge ? (xAge - 14) : (nameX1 + W * 0.085);
+      const attZone = rwTop.filter(w => w.xc > nameX1 && w.xc < attEnd);
+      const attending = cleanAttendingName(wordsToLines(attZone).map(l => l.text).join(' '));
+
+      // 11. Problem & Summary
+      const probWords = rw.filter(w => w.xc >= xProbStart && w.xc <= xProbEnd);
+      const problem = scrubText(wordsToLines(probWords).map(l => l.text).join(' ').replace(/\(HC\s*Category\)/gi, ''));
+
+      const sumWords = rw.filter(w => w.x0 >= xSummaryStart);
+      const summaryRaw = scrubText(wordsToLines(sumWords).map(l => l.text).join('; '));
+
+      // Fallback GP / GA from Summary if missed in structured columns
+      if (!gp) {
+        const m = summaryRaw.match(/\bG\s*(\d{1,2})\s*,?\s*P\s*(\d(?:-\d-\d-\d|\d{0,3}))/i);
+        if (m) gp = m[1] + '/' + m[2].replace(/-/g, '');
+      }
+      if (!ga) {
+        const m = summaryRaw.match(/\b([1-4]\d)\s*(?:[-\/w]|\.\s*)([0-6])(?:\/7|d|\s*weeks?)?\b/i);
+        if (m) ga = m[1] + 'w' + m[2] + 'd';
+      }
+      const gbs = extractGBS(summaryRaw);
+
+      const key = mapRoomToKey(a.room, boardCtx);
+      let mode = 'labor';
+      const blob = [delDate, delType, problem, summaryRaw].join(' ');
+      if (/postpartum|ppd\s*#?\d|\bnsvd\s+at\b/i.test(blob) || delDate || (key && key.startsWith('2s:'))) mode = 'postpartum';
+      else if (/antepartum|observation|primary\s+ltcs|tid\s+nst|oligo/i.test(blob)) mode = 'antepartum';
+      else if (/induction|iol\b|cook'?s?\s*balloon|srom|pitocin|labor/i.test(blob)) mode = 'labor';
+
+      const vitals = [];
+      if (attending) vitals.push('Attg: ' + attending);
+      if (bloodType) vitals.push(bloodType);
+      if (bp) vitals.push('BP ' + bp);
+      if (hgb) vitals.push('Hgb ' + hgb);
+      if (wbc) vitals.push('WBC ' + wbc);
+      if (bmi) vitals.push('BMI ' + bmi);
+      if (delType) vitals.push(delType);
+
+      const parts = [];
+      if (problem) parts.push(problem);
+      if (vitals.length) parts.push(vitals.join(' | '));
+      if (summaryRaw) parts.push(summaryRaw);
+
+      const notes = ['Patient Name column masked (zero PHI) — replace PT with initials if desired'];
+      if (!key) notes.push('Room ' + a.room + ' not matched on this board; set to Unassigned.');
+
+      rows.push({
+        key: key,
+        roomRaw: a.room,
+        initials: 'PT',
+        age: age,
+        gp: gp,
+        ga: ga,
+        gbs: gbs,
+        mode: mode,
+        summary: parts.join(' — '),
+        include: true,
+        notes: notes,
+        occupiedBy: '',
+        dup: false,
+        epic: {
+          room: a.room, attending: attending, age: age,
+          hx: gp ? ('G' + gp.replace('/', 'P')) : '',
+          ga: ga, problem: problem, delDate: delDate,
+          bloodType: bloodType, delType: delType, bp: bp, wbc: wbc, hgb: hgb, bmi: bmi, gbs: gbs,
+          summary: summaryRaw
+        }
+      });
+    }
+
+    return {
+      rows: rows,
+      maskRect: { x: nameX0, y: Math.max(0, rowTops[0]), w: Math.max(20, nameX1 - nameX0), h: Math.max(40, rowBots[rowBots.length - 1] - rowTops[0]) }
+    };
+  }
+
+  // ---- Main Unified Entry Point ----
+
+  async function scanEpicPhoto(file, boardCtx, onProgress) {
+    const t0 = performance.now();
+    let baseCanvas = null;
+    let workCanvas = null;
+    let normCanvas = null;
+
+    try {
+      if (onProgress) onProgress(0.04, 'Preparing photo on device...');
+      baseCanvas = await loadImageSafe(file, 2200);
+      const profile = inspectImageProfile(baseCanvas);
+      const worker = await getWorker(onProgress);
+
+      // Fast path: Portrait digital screenshot (Epic Haiku card list!)
+      if (profile.isDigitalScreenshot && !profile.verticalTextDominant) {
+        const haiku = await scanHaikuScreenshot(baseCanvas, profile.isDarkMode, boardCtx, worker, onProgress);
+        if (haiku && haiku.rows && haiku.rows.length) {
+          const elapsedMs = Math.round(performance.now() - t0);
+          if (onProgress) onProgress(1.0, 'Done! Read ' + haiku.rows.length + ' Haiku cards on device.');
+          return {
+            rows: haiku.rows,
+            mode: 'haiku',
+            nameColMasked: true,
+            maskedPreviewUrl: haiku.maskedPreviewUrl,
+            elapsedMs: elapsedMs,
+            diag: haiku.diag,
+            banner: 'On-device Epic Haiku OCR (' + haiku.rows.length + ' card' + (haiku.rows.length === 1 ? '' : 's') + ' in ' + (elapsedMs / 1000).toFixed(1) + 's): names converted to initials / masked. Review below before applying.'
+          };
+        }
+      }
+
+      // If portrait photo of a rotated landscape printed sheet, auto-rotate 90 deg CW first
+      let rotatedDeg = 0;
+      workCanvas = baseCanvas;
+      if (profile.isPortrait && profile.verticalTextDominant) {
+        if (onProgress) onProgress(0.28, 'Portrait sheet detected — auto-rotating to landscape...');
+        workCanvas = rotateCanvas90(baseCanvas, 90);
+        rotatedDeg = 90;
+      }
+
+      const runPrintedPass = async (canvasToScan) => {
+        if (onProgress) onProgress(0.32, 'Normalizing lighting & straightening tilt...');
+        const norm = buildNormalizedCanvas(canvasToScan);
+        normCanvas = norm.canvas;
+        const linesInfo = detectAndCleanLines(normCanvas);
+        const W = normCanvas.width, H = normCanvas.height;
+
+        // Build clean row bands from detected horizontal gridlines (ignoring thin outer paper-edge bands)
+        let hLines = (linesInfo.hLines || []).slice();
+        // Drop lines within 18px of top/bottom image edge or lines that are paper borders (bright->dark desk)
+        const cleanH = [];
+        for (const y of hLines) {
+          if (y < 10 || y > H - 10) continue;
+          if (!cleanH.length || y - cleanH[cleanH.length - 1] >= 22) cleanH.push(y);
+        }
+        // If zoomed crop has rows touching top/bottom edge without outer border line, add implicit top/bottom bands
+        if (cleanH.length >= 2) {
+          if (cleanH[0] > 50) cleanH.unshift(4);
+          if (H - cleanH[cleanH.length - 1] > 50) cleanH.push(H - 4);
+        }
+
+        // Use perspective-tracked vertical lines to locate Room/Bed (col 0) & Patient Name (col 1) cleanly on BOTH full sheets and zoomed 4-row crops!
+        const vObjs = (linesInfo.vLineObjs || []).filter(v => v.x > 2 && v.x < W - 2);
+        const vXAtY = (vo, y) => {
+          const t = Math.max(0, Math.min(1, (y - linesInfo.yTop) / Math.max(1, linesInfo.yBot - linesInfo.yTop)));
+          return Math.round(vo.xTop + (vo.xBot - vo.xTop) * t);
+        };
+        const tableSpanW = vObjs.length >= 2 ? (vObjs[vObjs.length - 1].x - vObjs[0].x) : W;
+        let vRoomL = { x: 0, xTop: 0, xBot: 0 };
+        let vRoomR = { x: Math.round(W * 0.13), xTop: Math.round(W * 0.13), xBot: Math.round(W * 0.13) };
+        let vNameR = { x: Math.round(W * 0.20), xTop: Math.round(W * 0.20), xBot: Math.round(W * 0.20) };
+
+        for (let i = 0; i + 2 < vObjs.length; i++) {
+          const w0 = vObjs[i + 1].x - vObjs[i].x;
+          const w1 = vObjs[i + 2].x - vObjs[i + 1].x;
+          // On Epic sheets (full OR zoomed), Room/Bed is ~5-13% of table width and Patient Name is ~3-11%
+          if (vObjs[i].x < W * 0.26 && w0 >= tableSpanW * 0.045 && w0 <= tableSpanW * 0.15 && w1 >= tableSpanW * 0.028 && w1 <= tableSpanW * 0.13) {
+            vRoomL = vObjs[i];
+            vRoomR = vObjs[i + 1];
+            vNameR = vObjs[i + 2];
+            break;
+          }
+        }
+
+        const rawBands = [];
+        for (let i = 0; i + 1 < cleanH.length; i++) {
+          const y0 = cleanH[i], y1 = cleanH[i + 1];
+          if (y1 - y0 >= 22 && y1 - y0 <= H * 0.65) rawBands.push({ y0, y1 });
+        }
+        if (!rawBands.length) return { parsed: null, skewDeg: norm.skewDeg, W, H };
+
+        // Step 1: Read ONLY the perspective-tracked Room/Bed cell of each band (upscaled 3.0x, PSM 6, trimming right 25% to avoid marker bleed)
+        if (onProgress) onProgress(0.42, 'Locating rooms & masking Patient Name column...');
+        await worker.setParameters({ tessedit_pageseg_mode: '6' });
+        const patientBands = [];
+        let headerBand = null;
+
+        for (let b = 0; b < rawBands.length; b++) {
+          const band = rawBands[b];
+          const yRef = band.y0 + 12;
+          const xL = vXAtY(vRoomL, yRef);
+          const xR = vXAtY(vRoomR, yRef);
+          const rx0 = Math.max(0, xL + 3);
+          const rx1 = Math.min(W, Math.max(rx0 + 36, xR - Math.round((xR - xL) * 0.30)));
+          const ry0 = band.y0 + 2;
+          const ry1 = Math.min(band.y1 - 2, ry0 + 42);
+          const rw = rx1 - rx0, rh = ry1 - ry0;
+          if (rw < 15 || rh < 10) continue;
+
+          const scale = 3.0, pad = 22;
+          const rc = document.createElement('canvas');
+          rc.width = Math.round(rw * scale) + pad * 2;
+          rc.height = Math.round(rh * scale) + pad * 2;
+          const rCtx = rc.getContext('2d');
+          rCtx.fillStyle = '#ffffff';
+          rCtx.fillRect(0, 0, rc.width, rc.height);
+          rCtx.imageSmoothingEnabled = true;
+          rCtx.imageSmoothingQuality = 'high';
+          rCtx.drawImage(normCanvas, rx0, ry0, rw, rh, pad, pad, Math.round(rw * scale), Math.round(rh * scale));
+          let rRes = await worker.recognize(rc);
+          let txt = cleanOneLine(rRes && rRes.data && rRes.data.text);
+          if (!txt || (!/room|bed/i.test(txt) && !/\d{3}/.test(txt))) {
+            await worker.setParameters({ tessedit_pageseg_mode: '7' });
+            rRes = await worker.recognize(rc);
+            txt = cleanOneLine(rRes && rRes.data && rRes.data.text);
+            await worker.setParameters({ tessedit_pageseg_mode: '6' });
+          }
+          disposeCanvas(rc);
+
+          if (/\b(?:room|bed)\b/i.test(txt) && (band.y1 - band.y0) < 95) {
+            headerBand = band;
+            continue;
+          }
+          let room = '';
+          for (const tok of txt.split(/[\s|]+/).filter(Boolean)) {
+            if (isLikelyRoomWord(tok)) { room = cleanRoomToken(tok); break; }
+          }
+          if (!room) {
+            const m = txt.toUpperCase().replace(/[^A-Z0-9\/]/g, '').replace(/^25(\d{3})/, '2S$1').match(/([123]?[NS])?(\d{3})(?:\/(\d{1,2}))?/);
+            if (m && (m[1] || m[3]) && !/^(?:19|20)\d{2}$/.test(m[2])) {
+              room = (m[1] || '') + m[2] + (m[3] ? '/' + m[3].padStart(2, '0') : '');
+            }
+          }
+          if (room) {
+            patientBands.push({ y0: band.y0, y1: band.y1, room: room, rx0: rx0, rx1: rx1 });
+          }
+        }
+
+        if (!patientBands.length) return { parsed: null, skewDeg: norm.skewDeg, W, H };
+
+        // Step 2: IMMEDIATELY MASK THE PATIENT NAME COLUMN WHITE ON normCanvas BEFORE READING ANY ROW BODY!
+        const firstY = patientBands[0].y0;
+        const lastY = patientBands[patientBands.length - 1].y1;
+        const maskX0 = Math.max(0, Math.min(vRoomR.xTop, vRoomR.xBot) - 2);
+        const maskX1 = Math.min(W, Math.max(vNameR.xTop, vNameR.xBot) + 2);
+        const nCtx = normCanvas.getContext('2d');
+        nCtx.fillStyle = '#ffffff';
+        nCtx.fillRect(maskX0, firstY, Math.max(20, maskX1 - maskX0), Math.max(20, lastY - firstY));
+
+                // Step 3: Read header strip (if found) + each patient band's body ([maskX1 .. W]) upscaled 2.2x with PSM 11!
+        const allWords = [];
+        // Seed room anchors directly into allWords at exact (rx0, y0+8) so parsePrintedWords locks every row 100%!
+        for (const pb of patientBands) {
+          allWords.push({
+            text: pb.room, x0: pb.rx0, y0: pb.y0 + 6, x1: pb.rx1, y1: pb.y0 + 22,
+            xc: (pb.rx0 + pb.rx1) / 2, yc: pb.y0 + 14, w: pb.rx1 - pb.rx0, h: 16, conf: 99
+          });
+        }
+
+        const bodyX0 = Math.max(0, maskX1 - 2);
+        const bodyW = Math.max(30, W - bodyX0);
+        const rowScale = 2.2;
+        await worker.setParameters({ tessedit_pageseg_mode: '11' });
+
+        if (headerBand) {
+          const hy0 = headerBand.y0 + 1, hy1 = headerBand.y1 - 1;
+          const hc = document.createElement('canvas');
+          hc.width = Math.round(bodyW * rowScale);
+          hc.height = Math.round((hy1 - hy0) * rowScale);
+          const hCtx = hc.getContext('2d');
+          hCtx.fillStyle = '#ffffff';
+          hCtx.fillRect(0, 0, hc.width, hc.height);
+          hCtx.drawImage(normCanvas, bodyX0, hy0, bodyW, hy1 - hy0, 0, 0, hc.width, hc.height);
+          const hRes = await worker.recognize(hc);
+          disposeCanvas(hc);
+          for (const w of extractWords(hRes.data)) {
+            allWords.push({
+              text: w.text,
+              x0: bodyX0 + w.x0 / rowScale, y0: hy0 + w.y0 / rowScale,
+              x1: bodyX0 + w.x1 / rowScale, y1: hy0 + w.y1 / rowScale,
+              xc: bodyX0 + w.xc / rowScale, yc: hy0 + w.yc / rowScale,
+              w: w.w / rowScale, h: w.h / rowScale, conf: w.conf
+            });
+          }
+        }
+
+        for (let r = 0; r < patientBands.length; r++) {
+          if (onProgress) onProgress(0.50 + 0.45 * (r / Math.max(1, patientBands.length)), 'Reading row ' + (r + 1) + ' of ' + patientBands.length + ' (Patient Name skipped)...');
+          const pb = patientBands[r];
+          const ry0 = pb.y0 + 1, ry1 = pb.y1 - 1, rh = ry1 - ry0;
+          if (rh < 14) continue;
+          const pad = 16;
+          const rc = document.createElement('canvas');
+          rc.width = Math.round(bodyW * rowScale) + pad * 2;
+          rc.height = Math.round(rh * rowScale) + pad * 2;
+          const rCtx = rc.getContext('2d');
+          rCtx.fillStyle = '#ffffff';
+          rCtx.fillRect(0, 0, rc.width, rc.height);
+          rCtx.imageSmoothingEnabled = true;
+          rCtx.imageSmoothingQuality = 'high';
+          rCtx.drawImage(normCanvas, bodyX0, ry0, bodyW, rh, pad, pad, Math.round(bodyW * rowScale), Math.round(rh * rowScale));
+          const rRes = await worker.recognize(rc);
+          disposeCanvas(rc);
+          for (const w of extractWords(rRes.data)) {
+            allWords.push({
+              text: w.text,
+              x0: bodyX0 + (w.x0 - pad) / rowScale, y0: ry0 + (w.y0 - pad) / rowScale,
+              x1: bodyX0 + (w.x1 - pad) / rowScale, y1: ry0 + (w.y1 - pad) / rowScale,
+              xc: bodyX0 + (w.xc - pad) / rowScale, yc: ry0 + (w.yc - pad) / rowScale,
+              w: w.w / rowScale, h: w.h / rowScale, conf: w.conf
+            });
+          }
+        }
+
+        const parsed = parsePrintedWords(allWords, W, H, linesInfo, boardCtx);
+        if (parsed) {
+          parsed.maskRect = { x: maskX0, y: firstY, w: Math.max(20, maskX1 - maskX0), h: Math.max(40, lastY - firstY) };
+        }
+        return { parsed, skewDeg: norm.skewDeg, W, H };
+      };
+
+            let attempt = await runPrintedPass(workCanvas);
+
+      // If rotated 90 deg CW found 0 rooms, try 270 deg (phone rotated the opposite way!)
+      if ((!attempt.parsed || !attempt.parsed.rows.length) && rotatedDeg === 90) {
+        disposeCanvas(normCanvas); normCanvas = null;
+        disposeCanvas(workCanvas);
+        workCanvas = rotateCanvas90(baseCanvas, 270);
+        rotatedDeg = 270;
+        attempt = await runPrintedPass(workCanvas);
+      }
+
+      // If printed sheet pass still found nothing on a portrait image, try Haiku card mode as fallback!
+      if ((!attempt.parsed || !attempt.parsed.rows.length) && profile.isPortrait) {
+        const haiku = await scanHaikuScreenshot(baseCanvas, profile.isDarkMode, boardCtx, worker, onProgress);
+        if (haiku && haiku.rows && haiku.rows.length) {
+          const elapsedMs = Math.round(performance.now() - t0);
+          if (onProgress) onProgress(1.0, 'Done! Read ' + haiku.rows.length + ' Haiku cards on device.');
+          return {
+            rows: haiku.rows,
+            mode: 'haiku',
+            nameColMasked: true,
+            maskedPreviewUrl: haiku.maskedPreviewUrl,
+            elapsedMs: elapsedMs,
+            diag: haiku.diag,
+            banner: 'On-device Epic Haiku OCR (' + haiku.rows.length + ' card' + (haiku.rows.length === 1 ? '' : 's') + ' in ' + (elapsedMs / 1000).toFixed(1) + 's): names converted to initials / masked. Review below before applying.'
+          };
+        }
+      }
+
+      if (!attempt.parsed || !attempt.parsed.rows.length) {
+        throw new Error('No Epic room rows were detected. Make sure the Room/Bed column (e.g. 2S268/01, N226/01) is visible and in focus.');
+      }
+
+      const maskedPreviewUrl = buildMaskedPreview(normCanvas, [attempt.parsed.maskRect]);
       const elapsedMs = Math.round(performance.now() - t0);
+      const tiltStr = Math.abs(attempt.skewDeg) >= 0.4 ? (' · deskew ' + (attempt.skewDeg > 0 ? '+' : '') + attempt.skewDeg.toFixed(1) + '\u00b0') : '';
+      const rotStr = rotatedDeg ? (' · auto-rotated ' + rotatedDeg + '\u00b0') : '';
+      const diag = 'Detected ' + attempt.parsed.rows.length + ' rows' + rotStr + tiltStr + ' · Patient Name masked';
+
+      if (onProgress) onProgress(1.0, 'Done! Parsed ' + attempt.parsed.rows.length + ' rows on device.');
       return {
-        rows: rows,
-        colKeys: colKeys,
-        nameColMasked: nameColIdx >= 0,
+        rows: attempt.parsed.rows,
+        mode: 'printed',
+        nameColMasked: true,
         maskedPreviewUrl: maskedPreviewUrl,
         elapsedMs: elapsedMs,
-        banner: 'On-device Epic Grid OCR: Patient Name column masked & never read (' + rows.length + ' row' + (rows.length === 1 ? '' : 's') + ' parsed in ' + (elapsedMs / 1000).toFixed(1) + 's). Review below before applying.'
+        diag: diag,
+        banner: 'On-device Epic OCR (' + attempt.parsed.rows.length + ' row' + (attempt.parsed.rows.length === 1 ? '' : 's') + ' in ' + (elapsedMs / 1000).toFixed(1) + 's): Patient Name column masked & never read. Review below before applying.'
       };
     } finally {
-      if (workCanvas) {
-        try {
-          const c2 = workCanvas.getContext('2d');
-          if (c2) c2.clearRect(0, 0, workCanvas.width, workCanvas.height);
-          workCanvas.width = 1;
-          workCanvas.height = 1;
-        } catch (e) {}
-      }
-      gray = null;
-      bg = null;
+      disposeCanvas(normCanvas);
+      if (workCanvas && workCanvas !== baseCanvas) disposeCanvas(workCanvas);
+      disposeCanvas(baseCanvas);
     }
   }
 
   const api = {
     scanEpicPhoto: scanEpicPhoto,
-    detectGrid: detectGrid,
-    cleanRoom: cleanRoom,
-    cleanGP: cleanGP,
-    cleanGA: cleanGA,
-    cleanBloodType: cleanBloodType,
-    cleanBP: cleanBP,
-    cleanWBC: cleanWBC,
-    cleanHgb: cleanHgb,
-    cleanBMI: cleanBMI
+    cleanRoomToken: cleanRoomToken,
+    nameLineToInitials: nameLineToInitials,
+    cleanAttendingName: cleanAttendingName
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

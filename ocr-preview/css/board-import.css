@@ -68,3 +68,5 @@ body.bi-open { overflow: hidden; }
 .bi-prog-txt { margin: 6px 0 0; font-size: 13px; font-weight: 700; color: var(--navy); }
 .bi-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 8px; }
 .bi-chip { font-size: 12px; font-weight: 700; color: #16324f; background: #edf3fa; border: 1px solid #c6d7eb; border-radius: 999px; padding: 2px 8px; }
+
+.bi-diag { margin: -4px 0 10px; font-size: 12px; font-weight: 700; color: var(--muted); background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 8px; padding: 5px 10px; }
