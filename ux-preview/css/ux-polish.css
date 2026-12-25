@@ -1,0 +1,359 @@
+/* OB OnCall UX & Marketability Polish Pass (v78-ux) */
+
+/* ---- Start Screen Visual Hierarchy & Desktop/Mobile Consistency ---- */
+.hdr {
+  background: linear-gradient(135deg, #092f48 0%, #0B3D5C 60%, #104e74 100%);
+}
+.hdr-tools {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  z-index: 4;
+}
+/* When About button is paired beside Clocks pill, float nicely together without expanding header height */
+.hdr-about-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  letter-spacing: 0.01em;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.hdr-about-btn:hover {
+  background: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.6);
+}
+.hdr-about-btn:focus-visible {
+  outline: 2px solid #D4A017;
+  outline-offset: 2px;
+}
+/* Keep clocks header pill comfortably tappable (>=36-38px) and aligned when hdr-tools is present */
+.hdr .clk-pill {
+  min-height: 36px;
+  padding: 6px 11px;
+  font-size: 13px;
+}
+.hdr-tools #clkHeaderPill,
+.hdr-tools .clk-pill,
+.hdr-tools .clk-hdr-pill {
+  position: static !important;
+  top: auto !important;
+  right: auto !important;
+  bottom: auto !important;
+  left: auto !important;
+  transform: none !important;
+  margin: 0 !important;
+  min-height: 36px;
+  padding: 6px 11px;
+  font-size: 13px;
+}
+
+.site-pick select {
+  min-height: 38px;
+}
+
+/* Crisp tile elevation & hover polish on both mobile and desktop */
+.start-tile, .start-hub, a.start-hub {
+  border-width: 1.5px;
+  border-color: #c5d6e5;
+  box-shadow: 0 2px 6px rgba(11, 61, 92, 0.06);
+  transition: transform 0.12s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+.start-tile:hover, .start-hub:hover {
+  border-color: #0B3D5C;
+  box-shadow: 0 6px 16px rgba(11, 61, 92, 0.13);
+}
+.start-tile:active, .start-hub:active {
+  transform: translateY(1px);
+}
+
+/* Consistent Navy Clinical Hero for Clinician tile on desktop too (matches mobile!) */
+#start-clinician {
+  background: linear-gradient(135deg, #092f48 0%, #0B3D5C 75%, #124f75 100%);
+  border-color: #092f48;
+  color: #fff;
+  box-shadow: 0 6px 18px rgba(11, 61, 92, 0.22);
+}
+#start-clinician:hover {
+  border-color: #D4A017;
+  box-shadow: 0 8px 22px rgba(11, 61, 92, 0.28);
+}
+#start-clinician .st-ico {
+  stroke: #fff;
+}
+#start-clinician .st-name {
+  color: #fff;
+}
+#start-clinician .st-sub {
+  color: rgba(255, 255, 255, 0.86);
+}
+
+/* Comfortable touch area on Nurse mode secondary link without adding vertical height */
+.start-secondary a.start-nurse-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 4px 12px;
+  border-radius: 999px;
+}
+.start-secondary a.start-nurse-link:hover {
+  background: rgba(11, 61, 92, 0.07);
+}
+
+/* ---- About / Clinical Overview Executive Modal ---- */
+.ux-modal-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 950;
+  background: rgba(9, 28, 44, 0.62);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.ux-modal-mask[hidden] {
+  display: none !important;
+}
+.ux-modal {
+  width: 100%;
+  max-width: 560px;
+  max-height: 90vh;
+  overflow-y: auto;
+  background: #fff;
+  color: #162432;
+  border-radius: 16px;
+  box-shadow: 0 20px 50px rgba(7, 25, 40, 0.35);
+  border: 1px solid #d5e2ed;
+}
+.ux-modal-hdr {
+  background: linear-gradient(135deg, #092f48 0%, #0B3D5C 75%, #125078 100%);
+  color: #fff;
+  padding: 16px 18px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 3px solid #D4A017;
+}
+.ux-modal-kicker {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #f3d27a;
+  margin-bottom: 3px;
+}
+.ux-modal-hdr h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+.ux-modal-sub {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.86);
+}
+.ux-modal-close {
+  flex: 0 0 auto;
+  min-width: 40px;
+  min-height: 40px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+.ux-modal-close:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+.ux-modal-body {
+  padding: 16px 18px 18px;
+}
+.ux-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.ux-stat {
+  background: #f4f8fb;
+  border: 1px solid #d7e4ef;
+  border-radius: 10px;
+  padding: 10px 11px;
+}
+.ux-stat-val {
+  font-size: 15px;
+  font-weight: 800;
+  color: #0B3D5C;
+}
+.ux-stat-lbl {
+  font-size: 12px;
+  color: #4a6073;
+  margin-top: 2px;
+}
+.ux-pillars {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 14px;
+  display: grid;
+  gap: 8px;
+}
+.ux-pillars li {
+  background: #fff;
+  border: 1px solid #e1ebf3;
+  border-left: 3px solid #0B3D5C;
+  border-radius: 8px;
+  padding: 9px 11px;
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+.ux-pillars strong {
+  color: #0B3D5C;
+}
+.ux-privacy-box {
+  background: #eef7f3;
+  border: 1px solid #b8decb;
+  color: #164933;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  margin-bottom: 14px;
+}
+.ux-modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ux-btn-primary {
+  flex: 1 1 220px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: #0B3D5C;
+  color: #fff;
+  text-decoration: none;
+  font-weight: 800;
+  font-size: 14.5px;
+  border: 0;
+  cursor: pointer;
+}
+.ux-btn-primary:hover {
+  background: #104e74;
+}
+.ux-btn-secondary {
+  flex: 0 1 auto;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: #f1f5f9;
+  color: #0B3D5C;
+  font-weight: 700;
+  font-size: 14px;
+  border: 1px solid #cbd9e6;
+  cursor: pointer;
+}
+
+/* ---- Unit Board UX & Demo Shift Polish ---- */
+.demo-shift-banner {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  background: #fff3cd;
+  color: #5c3d00;
+  border-bottom: 2px solid #e0a800;
+  padding: 8px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.demo-shift-banner[hidden] {
+  display: none !important;
+}
+.demo-shift-banner-txt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 200px;
+}
+.demo-pill-tag {
+  display: inline-block;
+  background: #b87300;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+.demo-clear-btn {
+  min-height: 38px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1.5px solid #8a5600;
+  background: #fff;
+  color: #5c3d00;
+  font-weight: 800;
+  font-size: 13px;
+  cursor: pointer;
+}
+.demo-clear-btn:hover {
+  background: #ffe8a1;
+}
+
+/* Demo toggle button in Unit Board header */
+.board-link.demo-shift-btn {
+  border-color: rgba(243, 210, 122, 0.72) !important;
+  color: #fde8a8 !important;
+}
+.board-link.demo-shift-btn.is-active {
+  background: #e0a800 !important;
+  color: #1c1400 !important;
+  border-color: #e0a800 !important;
+  font-weight: 800;
+}
+
+/* Improved touch targets on Unit Board header, selects, and Clocks bar */
+header.top .top-links .board-link {
+  min-height: 42px;
+}
+header.top .site-switch select {
+  min-height: 40px;
+}
+.clk-bar button, .clk-bar .clk-btn {
+  min-height: 40px;
+}
+
+/* Compact Dictation Tips disclosure (saves ~75px on mobile above the fold) */
+.dictate-tips {
+  margin-top: 6px;
+  font-size: 12px;
+  color: #4f6477;
+}
+.dictate-tips summary {
+  cursor: pointer;
+  color: #1a567a;
+  font-weight: 700;
