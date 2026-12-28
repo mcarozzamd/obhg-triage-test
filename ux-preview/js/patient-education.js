@@ -41,7 +41,7 @@
     var counseling = h.rack === "counseling";
     return '<article class="pe-card' + (counseling ? " pe-card-counsel" : "") + '" data-pe-card="' + esc(h.id) + '">' +
       '<div class="pe-card-top"><h3 class="pe-title">' + esc(h.title) + '</h3>' +
-      '<span class="pe-tag">' + esc(CAT_LABEL[h.category] || "") + '</span></div>' +
+      '<span class="pe-tags">' + (h.isNew ? '<span class="pe-tag pe-tag-new">New</span>' : "") + '<span class="pe-tag">' + esc(CAT_LABEL[h.category] || "") + '</span></span></div>' +
       (counseling ? '<span class="pe-badge-counsel">Clinician-Present / Counseling Only</span>' : "") +
       '<p class="pe-desc">' + esc(h.desc) + '</p>' +
       actionsHTML(h) +

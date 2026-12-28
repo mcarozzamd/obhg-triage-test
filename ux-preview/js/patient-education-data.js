@@ -55,11 +55,11 @@
       /* Off the patient rack: post-event clinician packet only. Shown only inside the collapsed clinician note. */
       { id: "shoulder-dystocia", title: "Shoulder Dystocia", desc: "Post-event explanation for families, given by a clinician only.", category: "labor", rack: "offrack", card: "LND-06", keywords: ["shoulder"], driveUrl: D + "1BhNBh3izYnRiunmiixnBpcheR8e2yaUL/view", status: "live" },
 
-      /* Coming in trial: Doc's 4 new postpartum handouts. Add driveUrl and set status "live" once uploaded to Drive. */
-      { id: "pp-vaginal-delivery", title: "Postpartum Vaginal Delivery", desc: "Going home after a routine vaginal birth: care, recovery, and warning signs.", category: "postpartum", rack: "standard", card: "", keywords: ["postpartum", "vaginal", "discharge"], driveUrl: "", status: "pending" },
-      { id: "pp-cesarean-recovery", title: "Postpartum Cesarean Recovery", desc: "Recovering after a routine scheduled cesarean: incision care and warning signs.", category: "postpartum", rack: "standard", card: "", keywords: ["postpartum", "cesarean", "c/s", "scheduled"], driveUrl: "", status: "pending" },
-      { id: "pp-contraception", title: "Postpartum Contraception", desc: "Birth control options after pregnancy.", category: "postpartum", rack: "standard", card: "", keywords: ["postpartum", "contraception", "birth control"], driveUrl: "", status: "pending" },
-      { id: "pp-mood-disorders", title: "Postpartum Mood Disorders", desc: "Baby blues, postpartum depression and anxiety: signs and where to get help.", category: "postpartum", rack: "standard", card: "", keywords: ["postpartum", "mood", "depression", "anxiety"], driveUrl: "", status: "pending" }
+      /* New postpartum handouts added 28 Dec 2026. */
+      { id: "pp-vaginal-delivery", title: "Postpartum Vaginal Delivery", desc: "Going home after a routine vaginal birth: care, recovery, and warning signs.", category: "postpartum", rack: "standard", card: "PP-05", keywords: ["postpartum", "vaginal", "discharge"], driveUrl: "https://drive.google.com/file/d/1hNKXmVqSlPbpK5bm0NMp0N1WDkjeDbN5/view?usp=sharing", status: "live", isNew: true },
+      { id: "pp-cesarean-recovery", title: "Postpartum Cesarean Recovery", desc: "Recovering after a routine scheduled cesarean: incision care and warning signs.", category: "postpartum", rack: "standard", card: "PP-06", keywords: ["postpartum", "cesarean", "c/s", "scheduled"], driveUrl: "https://drive.google.com/file/d/1vCZ5-mTnEr4jhXRuZ16cMdCRbD9hFrnN/view?usp=sharing", status: "live", isNew: true },
+      { id: "pp-contraception", title: "Postpartum Contraception", desc: "Birth control options after pregnancy.", category: "postpartum", rack: "standard", card: "PP-07", keywords: ["postpartum", "contraception", "birth control"], driveUrl: "https://drive.google.com/file/d/1heM_Yfz5gAnHZRuKQPf91YTztpg2gIv_/view?usp=sharing", status: "live", isNew: true },
+      { id: "pp-mood-disorders", title: "Postpartum Mood Disorders", desc: "Baby blues, postpartum depression and anxiety: signs and where to get help.", category: "postpartum", rack: "standard", card: "PP-08", keywords: ["postpartum", "mood", "depression", "anxiety"], driveUrl: "https://drive.google.com/file/d/1PuYJrQdjgLoVRA3sV7VKtVybMqLRVXh-/view?usp=sharing", status: "live", isNew: true }
     ]
   };
   root.PATIENT_EDUCATION = DATA;

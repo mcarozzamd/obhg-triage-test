@@ -50,3 +50,5 @@
 .pe-btn-done{background:var(--navy);color:#fff}
 .pe-clip{position:fixed;left:-9999px;top:0;opacity:0}
 body.pe-modal-open{overflow:hidden}
+.pe-tags{display:inline-flex;align-items:center;gap:4px;flex:none}
+.pe-tag-new{background:#DDF3E8;color:#145C3C}
