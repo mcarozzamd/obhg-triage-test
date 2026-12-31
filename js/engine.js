@@ -1,12 +1,9 @@
-/* OBHG Clinical Triage — deterministic, auditable triage engine.
+/* OB OnCall — deterministic, auditable triage engine.
  * Runs entirely in the browser (and in Node for tests). No network, no storage.
  * Every score comes from an explicit rule below; each rule carries a human-readable "why". */
 (function (root) {
   'use strict';
   const R = (s, f) => new RegExp(s, f || 'i');
-  const S = typeof module !== 'undefined' && module.exports ? require('./safety-vocabulary.js') : root.SafetyVocabulary;
-
-  const RF = typeof module !== 'undefined' && module.exports ? require('./red-flags.js') : root.RedFlagChecklist;
 
   // ---------- keyword / synonym lexicon ----------
   const KW = {
@@ -40,21 +37,26 @@
     vte: R('\\bVTE\\b|enoxaparin|lovenox|heparin|thromboprophylaxis|thrombosis|anticoag|\\bSCDs?\\b|caprini'),
     nausea: R('nausea|vomit|emesis|hyperemesis|\\bNVP\\b|\\bN\\/V\\b|keep (anything|food|liquids|fluids) down|ketonuria|ketones|\\bHG\\b'),
     induction: R('induc|ripen|cytotec|misoprostol|foley bulb|cervidil|dinoprostone|bishop|\\bIOL\\b|post-?dates|postterm|post-term'),
-    arrest: R('arrest of (dilation|descent)|failure to (progress|descend)|\\bFTP\\b|protract|(?:no|absent) (cervical )?change (for|in) \\d|stalled|prolonged (second|2nd) stage|pushing (for )?\\d|second stage'),
+    arrest: R('arrest of (dilation|descent)|failure to (progress|descend)|\\bFTP\\b|protract|no (cervical )?change (for|in) \\d|stalled|prolonged (second|2nd) stage|pushing (for )?\\d|second stage'),
     gbs: R('\\bGBS\\b|group b strep'),
     shoulder: R('shoulder dystocia|\\bshoulder dysto|turtle sign|turtling|shoulders? (stuck|impacted|not delivering|won.?t deliver|will not deliver)|anterior shoulder (stuck|impacted)'),
-    placentaStuck: R('placenta (won.?t|will not|would not|wouldn.?t|does not|doesn.?t|did not|didn.?t|not|unable to) (separate|deliver|come out|detach)|placenta not separating|adherent placenta|morbidly adherent|(?:no|absent) (cleavage|separation) plane|placenta (is )?stuck'),
+    placentaStuck: R('placenta (won.?t|will not|would not|wouldn.?t|does not|doesn.?t|did not|didn.?t|not|unable to) (separate|deliver|come out|detach)|placenta not separating|adherent placenta|morbidly adherent|no (cleavage|separation) plane|placenta (is )?stuck'),
     ovb: R('vacuum|forceps|operative vaginal|\\bOVD\\b|\\bOVB\\b|kiwi|\\bOASIS\\b|(3rd|4th|third|fourth)[- ]degree'),
     tolac: R('TOLAC|VBAC|trial of labor after'),
     priorCS: R('(prior|previous|hx( of)?|history of|h\\/o|repeat)\\s*(\\w+\\s){0,2}(c-?section|cesarean|\\bCS\\b|C\\/S|LTCS|classical)|\\bx\\s?\\d\\s*(c-?section|cesarean)|\\bTOLAC\\b|\\bVBAC\\b'),
     cerclage: R('cerclage|short cervix|cervical (insufficiency|incompetence|length)|\\bCL\\s*\\d|funnel|prolapsing membranes|hourglass'),
     diabetes: R('diabet|\\bGDM\\b|\\bA[12]GDM\\b|insulin|glucose|hyperglyc|\\bDKA\\b'),
+    glp1: R('GLP-?1|GLP-?1RA|semaglutide|tirzepatide|dulaglutide|liraglutide|exenatide|\\bOzempic\\b|\\bWegovy\\b|\\bMounjaro\\b|\\bZepbound\\b|\\bTrulicity\\b|\\bVictoza\\b|\\bSaxenda\\b|\\bRybelsus\\b|\\bByetta\\b|\\bBydureon\\b'),
+    csabx: R('cesarean (?:antibiotic |abx )?prophylaxis|c(?:esarean|-?section).{0,60}(?:antibiotic |abx )prophylaxis|(?:antibiotic |abx )prophylaxis.{0,60}c(?:esarean|-?section)|prophylactic antibiotics? (?:for |before )?(?:a )?c(?:esarean|-?section)|adjunctive azithromycin|azithromycin.{0,40}c(?:esarean|-?section)|c(?:esarean|-?section).{0,40}azithromycin|cefazolin.{0,30}c(?:esarean|-?section)|c(?:esarean|-?section).{0,30}cefazolin|C\/?SOAP'),
+    syphilis: R('syphilis|\\bRPR\\b|\\bVDRL\\b|treponem|\\bTP-?PA\\b|\\bBicillin\\b|Lentocilin|congenital syphilis'),
+    sudScreen: R('urine drug (?:screen|test)|\\bUDS\\b|drug screen|tox(?:icology)? screen|substance use screen(?:ing)?|validated (?:SUD |substance )?(?:screen|tool)|\\bDAST(?:-10)?\\b|\\bTAPS\\b|\\b4Ps\\b|biological test(?:ing)?'),
+    sudTreat: R('methamphetamine|\\bmeth\\b|\\bcocaine\\b|\\bcrack\\b|\\bheroin\\b|(?:uses|using|smokes|positive for) fentanyl|buprenorphine|suboxone|methadone|\\bMOUD\\b|\\bOUD\\b|opioid (?:use|dependence|withdrawal|overdose)|(?:drug|opiate|alcohol|stimulant|meth|heroin|fentanyl|substance) withdrawal|\\bCOWS\\b|\\bCIWA|overdose|narcan|naloxone|alcohol (?:use|abuse|intoxication)|\\bETOH\\b|delirium tremens|cannabinoid hyperemesis|intoxication'),
     steroids: R('betamethasone|celestone|steroids|\\bACS\\b|antenatal cortico|dexamethasone'),
     pas: R('previa|accreta|increta|percreta|\\bPAS\\b'),
     dfm: R('decreased fetal movement|\\bDFM\\b|less fetal movement|baby (not|isn\'t) moving|reduced fetal movement|\\bNST\\b|\\bBPP\\b|surveillance'),
     timing: R('when to deliver|delivery timing|timing of delivery|\\bFGR\\b|\\bIUGR\\b|oligohydramnios|\\boligo\\b|polyhydramnios|twins|di\\/di|mo\\/di|mo\\/mo|cholestasis|\\bICP\\b|bile acids|vasa previa|\\bHIV\\b|viral load|chronic hypertension|\\bcHTN\\b'),
     ectopic: R('ectopic|\\bPUL\\b|pregnancy of unknown location|adnexal mass with (positive|\\+) hcg|methotrexate|\\bMTX\\b'),
-    epl: R('miscarriage|\\bSAB\\b|missed ab|abortion|(?:no|absent) (fetal )?(heartbeat|cardiac activity|FHT)|\\bEPL\\b|early pregnancy loss|passing tissue|products of conception|\\bPOC\\b|anembryonic|blighted|\\bCRL\\b|empty sac|nonviable'),
+    epl: R('miscarriage|\\bSAB\\b|missed ab|abortion|no (fetal )?(heartbeat|cardiac activity|FHT)|\\bEPL\\b|early pregnancy loss|passing tissue|products of conception|\\bPOC\\b|anembryonic|blighted|\\bCRL\\b|empty sac|nonviable'),
     iup: R('\\bIUP\\b|intrauterine pregnancy|yolk sac|gestational sac (in|within) the uterus'),
     anemia: R('anemi|\\bHg?b\\s*(of|is)?\\s*\\d|hemoglobin|iron|ferritin|transfus'),
     critical: R('\\bICU\\b|critical care|cardiac arrest|\\bcode\\b|unresponsive|intubat|\\bshock\\b|pressors|norepinephrine|perimortem|\\bACLS\\b|\\bCPR\\b|\\bAFE\\b|amniotic fluid embol'),
@@ -73,6 +75,12 @@
     molar: R('molar|hydatidiform|\\bGTD\\b|\\bGTN\\b|snowstorm|theca lutein'),
     ed: R('\\bED\\b|emergency (department|room)|\\bER\\b|main ED'),
     trauma: R('\\bMVA\\b|\\bMVC\\b|motor vehicle|trauma|\\bfall\\b|fell|assault|chest pain|overdose|stroke|syncope'),
+    // Pregnancy blunt trauma (fall/MVC/assault/abdominal injury). Intentionally narrower than `trauma`, which also matches chest pain, overdose, stroke, and syncope for the ED-OB pathway.
+    pregTrauma: R('\\bMVA\\b|\\bMVC\\b|motor vehicle|\\btrauma\\b|\\bfall\\b|fell|assault|blunt abdominal|abdominal (?:trauma|injury|blow)|direct abdominal blow|pedestrian struck|strangulation|strangled|neck compression'),
+    // L&D STI card (ANT-STI): syphilis/RPR/HSV/herpes/lesions/GC/CT/trich/BV/yeast/STI, plus unknown HIV or hep B status. Bare HIV or viral load still go to the timing card unless status is unknown.
+    stiLD: R('syphilis|\\bRPR\\b|\\bVDRL\\b|treponem|\\bTP-?PA\\b|\\bHSV\\b|herpes|\\blesions?\\b|gonorrho?ea|gonococcal|\\bGC\\b|chlamydi|trichomonas|trichomoniasis|\\btrich\\b|bacterial vaginosis|\\bBV\\b|\\byeast\\b|candidiasis|\\bcandida\\b|\\bVVC\\b|\\bSTIs?\\b|\\bSTD\\b|sexually transmitted|(?:HIV|human immunodeficiency).{0,40}unknown|unknown.{0,40}(?:HIV|human immunodeficiency)|no (?:3rd|third)[- ]trimester.{0,30}HIV|expedited HIV|(?:hep(?:atitis)?\\s*B|HBsAg|HBV).{0,40}unknown|unknown.{0,40}(?:hep(?:atitis)?\\s*B|HBsAg|HBV)|HBsAg (?:not (?:done|on file|available)|missing|pending)|vaginal discharge|vaginal itching|vulvar itching|genital ulcers?|\\bPID\\b|pelvic inflammatory|dysuria|\\bcystitis\\b|pyelonephritis|\\bpyelo\\b|flank pain|CVA tenderness|costovertebral|\\bCVAT\\b|endometritis|partner exposure|expedited partner|\\bEPT\\b|chancroid|\\bLGV\\b|lymphogranuloma'),
+    pregSud: R('methamphetamine|\\bmeth\\b|\\bamphetamines?\\b|\\bcocaine\\b|\\bcrack\\b|\\bheroin\\b|fentanyl (?:use|exposure|pills?|smok\\w*|inject\\w*|positive)|(?:uses|using|smokes|positive for) fentanyl|buprenorphine|suboxone|subutex|methadone|\\bMOUD\\b|\\bOUD\\b|opioid (?:use|dependence|addiction|withdrawal|overdose)|(?:drug|opiate|alcohol|stimulant|meth|heroin|fentanyl|substance) withdrawal|\\bCOWS\\b|\\bCIWA|overdose|narcan|naloxone|alcohol (?:use|abuse|intoxication)|\\bETOH\\b|delirium tremens|cannabis|marijuana|\\bTHC\\b|cannabinoid hyperemesis|\\bUDS\\b|urine drug (?:screen|test)|drug screen positive|positive (?:urine )?(?:drug|tox) (?:screen|test)|positive (?:amphetamine|cocaine|opiate|THC|methamphetamine) (?:screen|test)|substance use|polysubstance|IV drug use|\\bIVDU\\b|\\bPWID\\b'),
+    pregUti: R('pyelonephritis|\\bpyelo\\b|flank pain|CVA tenderness|costovertebral|\\bCVAT\\b|dysuria|\\bcystitis\\b|\\bUTI\\b|urinary tract infection|asymptomatic bacteriuria|\\bASB\\b|bacteriuria|positive urine culture|urine culture positive'),
     imminent: R('crowning|delivery imminent|imminent delivery|precipitous|urge to push'),
     cordProlapse: R('cord prolapse|prolapsed cord'),
     abruption: R('abruption|abruptio'),
@@ -90,84 +98,23 @@
 
   function num(s) { return parseFloat(String(s).replace(/,/g, '')); }
 
-  // ---------- assertion scope / spelling normalization ----------
-  // This is a bounded English rule system, NOT an NLP/diagnostic or clearance system.
-  // Keep raw input unchanged for privacy checks; never store or transmit clinical input.
-  function normalizeText(input) {
-    let t = S.normalize(input);
-    t = t.normalize('NFKC').replace(/[’‘]/g, "'").replace(/[‐‑–—]/g, '-');
-    const aliases = [
-      [/\bpost[ -]partum\b/gi, 'postpartum'],
-      [/\b(?:sucidial|suicidial|sucidal|suicdal)\b/gi, 'suicidal'],
-      [/\b(?:seziure|seizue|seizre)\b/gi, 'seizure'],
-      [/\b(?:hemorrage|haemorrhage|haemorrhaging)\b/gi, 'hemorrhage'],
-      [/\bcord prolaps\b/gi, 'cord prolapse'],
-      [/\bchest pn\b/gi, 'chest pain'],
-      [/\bshort of breath\b/gi, 'shortness of breath'],
-      [/\bdyspnoea\b/gi, 'dyspnea'],
-      [/\banaphalaxis\b/gi, 'anaphylaxis'],
-    ];
-    // Collapse spacing before aliases so voice/typing whitespace does not change meaning.
-    t = t.replace(/[^\S\n]+/g, ' ');
-    for (const [re, value] of aliases) t = t.replace(re, value);
-    return ' ' + t + ' ';
-  }
-  function currentText(t) {
-    // History/other-experiencer/education is not an acute patient finding. Explicit current
-    // affirmatives terminate this scope. Ambiguous danger is deliberately retained.
-    const boundary = '(?=[.;,\\n]|\\b(?:but|however|now|currently|today|reports|has|with|developed|endorses)\\b|$)';
-    t = t.replace(new RegExp('\\b(?:family history of|sister has|mother has|history of|hx of|h/o|prior|previous|remote)\\b[\\s\\S]*?' + boundary, 'gi'), ' ');
-    t = t.replace(/[^.;,\n]*(?:education|counseling|discussion) only\b/gi, ' ');
-    // Remove a past symptom only when explicit resolution follows; preserve new/current clauses.
-    t = t.replace(/\bhad\b[^.;]*?\b(?:last week|yesterday|days? ago)\s*,\s*(?:none now|resolved|stopped)\b/gi, ' resolved prior symptom ');
-    return t;
-  }
-  function affirmedText(t) {
-    // Meaningful absences are positive danger findings, not symptom negations.
-    t = t.replace(/\bno (?:fetal|baby) movement\b/gi, ' decreased fetal movement ')
-      .replace(/\bnot feeling (?:my |her |the )?baby move|baby (?:hasn't|has not) moved/gi, ' decreased fetal movement ')
-      .replace(/\b(?:have not|haven't|has not|hasn't) felt (?:my |her |the )?baby move\b/gi, ' decreased fetal movement ');
-    t = t.replace(/\bno\s+((?:fetal )?(?:heartbeat|cardiac activity|FHT)|(?:cleavage|separation) plane|(?:cervical )?change (?:for|in) \d+)/gi, ' absent $1 ');
-    t = t.replace(/\bbaby (?:not|isn't|is not) moving\b/gi, ' decreased fetal movement ')
-      .replace(/\bseeing things that are not there\b/gi, ' hallucinations ')
-      .replace(/\bnot making urine\b/gi, ' oliguria ')
-      .replace(/\bnot making sense\b/gi, ' confusion ')
-      .replace(/\bnot breathing\b/gi, ' respiratory arrest ')
-      .replace(/\bplacenta (?:will|does|did) not (?:separate|deliver|come out)\b/gi, ' placenta stuck ');
-    // Double negatives / failure to improve are NOT reassuring negatives.
-    t = t.replace(/\bnot without\b|\bno (?:improvement|relief|resolution|change) (?:in|of|from)\b/gi, ' persistent ');
-    // Uncertainty is not negation: "PE cannot be ruled out" must remain visible.
-    t = t.replace(/\b(?:(?:not|never)\s+(?:ruled out|excluded|confirmed|denied)|(?:cannot|can't|could not|unable to)\s+(?:be\s+)?(?:ruled? out|exclude(?:d)?|confirm(?:ed)?|deny))\b/gi, ' uncertain ');
-    // Administrative availability is not a pertinent-negative clinical finding.
-    // Keep a benign scheduling/transport clause from swallowing a later emergency.
-    t = t.replace(/\b(?:no|without|sin|not having)\s+(?:insurance|transport(?:ation)?|childcare|ride|tiempo|appointment|refill)\b/gi, ' administrative limitation ');
-    // IUP absence must not become an asserted IUP; noIUP is separately recorded.
-    t = t.replace(/\b(?:no|without|absent)\s+(?:definite\s+|visible\s+)?(?:IUP|intrauterine pregnancy)\b/gi, ' LOCATION_UNKNOWN ');
-    // An affirmative new clause resets the negative list; commas alone do not, so
-    // "denies fever, dysuria and flank pain" is one scope. Objective values are read
-    // independently from currentText, so a denial cannot suppress a measured danger.
-    const reset = '(?=[.;!?:\\n]|,\\s*(?:I|she|he|we|they|the patient|patient|pt)\\b|\\b(?:I|she|he|we|they)\\s+(?:am|is|are|have|has|feel|feels|want|wants|wish|wishes|took|swallowed|hear|heard)\\b|\\b(?:but|however|now|currently|reports|reporting|has|developed|endorses|complains of|positive for|with|in (?:active |early )?labor)\\b|$)';
-    const cue = '\\b(?:no(?: evidence of| signs of)?|denies|denied|without|negative for|neg for|not(?: having| experiencing)?|free of|absence of)\\s+';
-    // Post-negation: "chest pain absent", "SI/HI denied"; clause-local, not global.
-    t = t.replace(/[^.;,:\n]*\b(?:denied|absent|negative|ruled out)\s*(?=[.;,:\n]|\b(?:but|however|now|currently)\b|$)/gi, ' ');
-    t = t.replace(new RegExp(cue + '[\\s\\S]*?' + reset, 'gi'), ' ');
-    return t;
-  }
-
   // ---------- parser ----------
-  function parse(input, options = {}) {
-    const normalized = normalizeText(input);
-    const t = currentText(normalized);
-    const positive = affirmedText(t);
-    const f = { raw: input, kw: {}, positiveText: positive };
-    // voice-to-text gravida (Michael, 18 Oct 2026): 'GTP won', 'G one', 'gravida one' → G1
+  function parse(input) {
+    const t = ' ' + String(input || '').replace(/\s+/g, ' ') + ' ';
+    const f = { raw: input, kw: {} };
+    // voice-to-text gravida (18 Oct 2026): 'GTP won', 'G one', 'gravida one' → G1
     const gv = t.match(/\b(?:GTP|G\.?|gee|gravida)\s*(won|one|two|three|four|five|\d{1,2})\b(?!\s*(?:P\s*\d|para))/i);
     if (gv && !/\bG\s?\d{1,2}\s?P\s?\d/i.test(t)) { const w = { won: 1, one: 1, two: 2, three: 3, four: 4, five: 5 }; f.G = w[gv[1].toLowerCase()] || +gv[1]; f.gVoice = gv[0].trim(); }
-    for (const k in KW) if (KW[k].test(positive)) f.kw[k] = true;
-    // Negative pregnancy tests are context, not a positive diagnosis. Prior CS remains
-    // relevant history even when acute symptoms are evaluated on the current-text view.
-    if (KW.notPregnant.test(normalized)) f.kw.notPregnant = true;
+    for (const k in KW) if (KW[k].test(t)) f.kw[k] = true;
+
+    // simple negation for IUP ("no IUP", "without intrauterine pregnancy", "empty uterus")
     if (/\b(no|without|absent|not seen|no definite)\s+(definite\s+|visible\s+)?(IUP|intrauterine)|empty uterus/i.test(t)) { f.noIUP = true; delete f.kw.iup; }
+    // negated bleeding / contractions ('no bleeding', 'denies contractions', 'without VB') do not count
+    for (const [k, w] of [['bleeding', '(?:vaginal )?(?:bleeding|VB|spotting)'], ['contractions', '(?:contractions|ctx|cramping)']]) {
+      if (f.kw[k] && !KW[k].test(t.replace(new RegExp('\\b(?:no|denies|without|not having|absent)\\s+(?:any\\s+)?' + w + '\\b', 'gi'), ' '))) delete f.kw[k];
+    }
+    // negated fever ('afebrile', 'no fever', 'denies fevers') does not count
+    if (f.kw.fever && !KW.fever.test(t.replace(/\b(no|denies|without|neg(?:ative)? for)\s+(fevers?|febrile)\b|\bafebrile\b/gi, ' '))) delete f.kw.fever;
     let m;
     if ((m = t.match(/\b(\d{1,2})\s*(?:yo|y\/o|y\.o\.?|yr?s?[- ]?old|year[- ]old|years? old|yof|f\b)/i))) f.age = +m[1];
     if ((m = t.match(/\bG\s?(\d{1,2})\s?P\s?(\d{1,2})(?:[-\s]?(\d)(\d)(\d)(\d))?/i))) {
@@ -185,7 +132,7 @@
         f.ppText = m[1] + ' ' + m[2];
       } else { f.ppDays = +m[3]; f.ppText = 'day ' + m[3]; }
     }
-    if (/postpartum|post-partum|\bPPH\b|\bpp\b|after (delivery|birth|cesarean)|delivered|s\/p (svd|nsvd|vaginal delivery|delivery|c-?section|cesarean|primary cesarean|repeat cesarean|\bCS\b|\bLTCS\b)|following (delivery|birth)|lochia|post-?cesarean|post c-?section/i.test(t)) f.postpartum = true;
+    if (/postpartum|post-partum|\bPPH\b|\bpp\b|after (delivery|birth)|delivered|s\/p (svd|nsvd|vaginal delivery|delivery|c-?section|cesarean|primary cesarean|repeat cesarean|\bCS\b|\bLTCS\b)|following (delivery|birth)|lochia|post-?cesarean|post c-?section/i.test(t)) f.postpartum = true;
     if (/post-?op|\bPOD\b|s\/p (hysterectomy|\bTLH\b|\bTAH\b|\bTVH\b|laparoscop|myomectomy|surgery)/i.test(t)) f.postop = true;
     if (f.postop && f.kw.posthyst) f.postpartum = f.postpartum && /delivery|birth|cesarean|c-?section|lochia/i.test(t);
 
@@ -201,10 +148,8 @@
     }
 
     // BP: max of all readings
-    const measuredBP = RF.parseBP(options.bp);
-    const bpText = t;
-    const bpRe = /\b(\d{2,3})s?\s*\/\s*(\d{2,3})s?\b/g;
-    while ((m = bpRe.exec(bpText))) {
+    const bpRe = /\b(\d{2,3})\s*\/\s*(\d{2,3})\b/g;
+    while ((m = bpRe.exec(t))) {
       const s = +m[1], d = +m[2];
       if (s >= 50 && s <= 300 && d >= 20 && d <= 200 && s > d) {
         f.bpReadings = (f.bpReadings || []).concat([s + '/' + d]);
@@ -213,32 +158,6 @@
         f.mapMin = Math.min(f.mapMin || 999, Math.round((s + 2 * d) / 3));
       }
     }
-    if (measuredBP.mode === 'measured' && measuredBP.evidence) for (const [key, minimum, label] of [['sbp','sbpMin','SBP'],['dbp','dbpMin','DBP']]) {
-      const value = measuredBP.evidence[key];
-      if (value !== undefined) { f[key] = Math.max(f[key] || 0, value); f[minimum] = Math.min(f[minimum] || 999, value); f.bpReadings = (f.bpReadings || []).concat(label + ' ' + value + (measuredBP.valid ? ' (measured)' : ' (structured partial; complete BP required)')); }
-    }
-    if (measuredBP.measured) f.mapMin = Math.min(f.mapMin || 999, (measuredBP.sbp + 2 * measuredBP.dbp) / 3);
-    const spokenBP = /\b(?:BP|blood pressure)\s*:?\s*(\d{2,3})\s+over\s+(\d{2,3})\b/gi;
-    while ((m = spokenBP.exec(t))) {
-      const sys = +m[1], dia = +m[2];
-      if (sys >= 50 && sys <= 300 && dia >= 20 && dia <= 200 && sys > dia) {
-        f.sbp = Math.max(f.sbp || 0, sys); f.dbp = Math.max(f.dbp || 0, dia);
-        f.sbpMin = Math.min(f.sbpMin || 999, sys); f.dbpMin = Math.min(f.dbpMin || 999, dia);
-        f.mapMin = Math.min(f.mapMin || 999, Math.round((sys + 2 * dia) / 3));
-        f.bpReadings = (f.bpReadings || []).concat(sys + '/' + dia);
-      }
-    }
-    for (const [key, minimum, label, re] of [
-      ['sbp', 'sbpMin', 'SBP', /\b(?:SBP|systolic(?: blood)?(?: pressure)?)\s*:?\s*(\d{2,3})\b/gi],
-      ['dbp', 'dbpMin', 'DBP', /\b(?:DBP|diastolic(?: blood)?(?: pressure)?)\s*:?\s*(\d{2,3})\b/gi]
-    ]) while ((m = re.exec(t))) {
-      const value = +m[1];
-      if (value >= (key === 'sbp' ? 50 : 20) && value <= (key === 'sbp' ? 300 : 200)) {
-        f[key] = Math.max(f[key] || 0, value); f[minimum] = Math.min(f[minimum] || 999, value);
-        f.bpReadings = (f.bpReadings || []).concat(label + ' ' + value);
-      }
-    }
-    if ((m = t.match(/\b(?:BP|blood pressure)\s*(?:is |in |in the |of |at )*(\d{3})s\b/i))) { f.sbp = Math.max(f.sbp || 0, +m[1]); f.sbpMin = Math.min(f.sbpMin || 999, +m[1]); f.bpReadings = (f.bpReadings || []).concat('SBP ' + m[1] + 's'); }
     // maternal HR: fetal heart-rate phrases ('fetal HR 175', 'FHR 170', 'fetal tachycardia to 180', 'baseline 165') are removed first
     const tMat = t.replace(/\bfetal\s+(?:heart rate|heart tones?|HR|tachycardi[ac]?|baseline)(?:\s*(?:of|to|is|at|in the|=))?\s*\d{0,3}s?|\bFHR(?:\s*baseline)?(?:\s*(?:of|to|is|in the|=))?\s*\d{0,3}s?|\bbaseline(?:\s*FHR)?(?:\s*(?:of|is|in the))?\s*\d{2,3}s?/gi, ' FETALHR ');
     if ((m = tMat.match(/(?:\bHR|heart rate|\bpulse|tachycardi[ac]?(?: to| at| in the)?|\bP)\s*:?\s*(?:of|to|is|=)?\s*(\d{2,3})\b/i))) f.hr = +m[1];
@@ -263,7 +182,7 @@
 
     // delivery route (current delivery), separating prior-cesarean history
     const t2 = t.replace(KW.priorCS, ' PRIORCS ');
-    if (KW.priorCS.test(normalized)) f.priorCS = true;
+    if (KW.priorCS.test(t)) f.priorCS = true;
     if (/c-?section|cesarean|\bCS\b|C\/S|\bLTCS\b|\bCD\b|\bpLTCS\b|\brLTCS\b/i.test(t2)) f.route = 'cesarean';
     else if (/\bN?SVD\b|vaginal (delivery|birth)|\bVD\b|\bVAVD\b|delivered vaginally|vaginally/i.test(t2)) f.route = 'vaginal';
 
@@ -285,22 +204,37 @@
     if (f.rr > 24) f.sirs.push('RR ' + f.rr + ' (>24)');
     if (f.wbc !== undefined && (f.wbc > 15 || f.wbc < 4)) f.sirs.push('WBC ' + f.wbc);
     f.abnormalVS = (f.hr >= 110) || (f.sbpMin <= 85) || (f.dbpMin <= 45) || (f.spo2 !== undefined && f.spo2 < 95);
-    // pregnancy / fever split (Michael, 18 Oct 2026): IAI first for intrapartum fever unless sepsis red flags
+    // pregnancy / fever split (18 Oct 2026): IAI first for intrapartum fever unless sepsis red flags
     f.febrile = f.feverC || (!!f.kw.fever && f.tempC === undefined);
     f.lowGradeFever = f.feverC && f.tempC < 38.5;
-    f.iaiContext = !!f.antepartum && !(f.ga < 20) && !!(f.labor || f.kw.rom || f.kw.iai || f.kw.contractions);
-    f.fetalTachy = /fetal tachy/i.test(positive) || f.fhr > 160;
+    f.fetalTachy = /fetal tachy/i.test(t) || f.fhr > 160;
+    // IAI context (23 Oct 2026): fever + fetal tachycardia is a strong IAI discriminator even without labor wording
+    f.iaiFeatures = [];
+    if (f.fetalTachy) f.iaiFeatures.push('fetal tachycardia' + (f.fhr > 160 ? ' (FHR ' + f.fhr + ')' : ''));
+    if (/uterine (tenderness|tender)|fundal tender|tender (uterus|fundus)/i.test(t)) f.iaiFeatures.push('uterine tenderness');
+    if (/(foul|malodor|purulent|cloudy)[\w\s-]{0,20}(fluid|discharge|amniotic)/i.test(t)) f.iaiFeatures.push('foul / purulent fluid');
+    f.iaiContext = !!f.antepartum && !!(f.labor || f.kw.rom || f.kw.iai || f.kw.contractions || (f.fetalTachy && (f.febrile || f.feverC)));
+    // true sepsis / organ-dysfunction flags. Maternal tachycardia + fever alone is NOT a sepsis flag in the IAI context
     f.sepsisFlags = [];
+    f.hypotensionWord = /hypotens|\bsoft (BP|pressures?)\b/i.test(t);
+    f.pressors = /vasopressor|pressors|norepinephrine|levophed|phenylephrine drip|vasopressin/i.test(t);
+    f.organDysfx = /end-?organ|organ dysfunction|\bAKI\b|acute kidney|rising creatinine|\bDIC\b|coagulopathy/i.test(t);
+    f.lactateHigh = f.lactate >= 2 || /(elevated|high|rising|up-?trending) lactate|lactate (is )?(elevated|high|up)/i.test(t);
     if (f.sbpMin !== undefined && f.sbpMin < 90) f.sepsisFlags.push('SBP ' + f.sbpMin + ' (<90)');
     if (f.mapMin !== undefined && f.mapMin < 65) f.sepsisFlags.push('MAP ' + f.mapMin + ' (<65)');
-    if (f.hr > 110) f.sepsisFlags.push('HR ' + f.hr + ' (>110)');
-    if (f.rr >= 22) f.sepsisFlags.push('RR ' + f.rr + ' (≥22)');
+    if (f.hypotensionWord) f.sepsisFlags.push('hypotension');
+    if (f.hr > 110 && !f.iaiContext) f.sepsisFlags.push('HR ' + f.hr + ' (>110)');
+    if (f.iaiContext ? (f.rr >= 25 || (f.rr >= 22 && f.spo2 !== undefined && f.spo2 < 95)) : f.rr >= 22) f.sepsisFlags.push('RR ' + f.rr + (f.rr >= 25 || !f.iaiContext ? ' (≥22)' : ' (≥22 with hypoxia)'));
     if (f.spo2 !== undefined && f.spo2 < 95) f.sepsisFlags.push('SpO2 ' + f.spo2 + '% (<95)');
     if (f.kw.ams) f.sepsisFlags.push('altered mental status');
-    if (f.lactate >= 2) f.sepsisFlags.push('lactate ' + f.lactate + ' (≥2)');
+    if (f.lactateHigh) f.sepsisFlags.push(f.lactate >= 2 ? 'lactate ' + f.lactate + ' (≥2)' : 'elevated lactate');
     if (f.kw.oliguria) f.sepsisFlags.push('oliguria');
-    if (f.kw.sepsis || f.kw.shock) f.sepsisFlags.push('sepsis / septic / shock wording');
-    // maternal cause in the HPI (Michael, 18 Oct 2026): LND-01 is then 'also consider', never the top card
+    if (f.pressors) f.sepsisFlags.push('vasopressors');
+    if (f.organDysfx) f.sepsisFlags.push('end-organ dysfunction');
+    if (f.kw.shock) f.sepsisFlags.push('shock wording');
+    // explicit 'sepsis' wording counts on its own outside IAI; in the IAI context it needs an objective feature above
+    if (f.kw.sepsis && (!f.iaiContext || f.sepsisFlags.length)) f.sepsisFlags.push('sepsis / septic wording');
+    // maternal cause in the HPI (18 Oct 2026): LND-01 is then 'also consider', never the top card
     f.maternalCauses = [];
     if (f.febrile) f.maternalCauses.push('maternal fever');
     if (f.kw.iai || (f.kw.infection && !f.febrile)) f.maternalCauses.push('chorio / IAI / infection wording');
@@ -314,13 +248,10 @@
     f.iaiWhy = f.labor ? 'Intrapartum fever' : f.kw.rom ? 'Fever with ROM / PPROM' : f.kw.iai ? 'Fever with chorio / IAI wording' : 'Fever with contractions';
     if (f.hr && f.sbpMin && f.sbpMin < 999) f.shockIndex = Math.round(f.hr / f.sbpMin * 100) / 100;
     if (f.qbl !== undefined) {
-      const thr = 1000; // Corporate safety trigger: >=1000 mL, or any bleeding with hypovolemia in the independent safety layer.
+      const thr = f.route === 'cesarean' ? 1000 : 500;
       f.pphByQbl = f.qbl >= thr;
       f.qblThreshold = thr + (f.route ? ' (' + f.route + ')' : ' (route not stated; vaginal threshold used)');
     }
-    const lf = options && options.language;
-    if (lf && typeof lf === 'object') f.languageField = { preferred: ['en','es','other'].includes(lf.preferred) ? lf.preferred : '', interpreter: ['professional','family','none'].includes(lf.interpreter) ? lf.interpreter : '' };
-    S.enrich(f, t);
     return f;
   }
 
@@ -337,17 +268,18 @@
     // SYS-03 sepsis
     ['SYS-03', 96, f => ob(f) && f.sepsisFlags.length && f.infectionPicture, f => `${f.febrile ? (f.iaiContext ? f.iaiWhy : f.postpartum ? 'Postpartum fever' : 'Fever in pregnancy') + ' (' + f.feverText + ')' : 'Infection picture'} WITH sepsis red flags: ${f.sepsisFlags.join(', ')} → sepsis first`],
     ['SYS-03', 88, f => f.sirs.length >= 2 && ob(f) && !(f.iaiContext && !f.sepsisFlags.length), f => `Sepsis screen ≥2 criteria (CMQCC Box 1): ${f.sirs.join(', ')}`],
-    ['SYS-03', 86, f => f.kw.sepsis && ob(f), () => 'Sepsis / septic keyword in pregnancy or postpartum'],
+    ['SYS-03', 86, f => f.kw.sepsis && ob(f) && !(f.iaiContext && !f.sepsisFlags.length), () => 'Sepsis / septic keyword in pregnancy or postpartum'],
     ['SYS-03', 80, f => f.feverC && f.postpartum && !(f.lowGradeFever && !f.sepsisFlags.length), f => `Temp ${f.tempC} °C (≥38.0) postpartum`],
     ['SYS-03', 64, f => f.feverC && f.postpartum && f.lowGradeFever && !f.sepsisFlags.length, f => `Low-grade postpartum fever (${f.tempC} °C) without sepsis red flags: look for the source card first`],
     ['SYS-03', 74, f => f.feverC && f.antepartum && !f.iaiContext, f => `Temp ${f.tempC} °C (≥38.0) in pregnancy, no labor/ROM context${f.sepsisFlags.length ? '' : ', no sepsis red flags'}`],
     ['SYS-03', 72, f => f.kw.fever && f.tempC === undefined && ob(f) && !f.iaiContext, () => 'Fever reported (no number) in pregnancy/postpartum'],
-    ['SYS-03', 60, f => f.febrile && f.iaiContext && !f.sepsisFlags.length, f => `${f.iaiWhy} without sepsis red flags: keep screening (HR >110, SBP <90 / MAP <65, RR ≥22, SpO2 <95, AMS, lactate ≥2, oliguria)`],
+    ['SYS-03', 60, f => f.febrile && f.iaiContext && !f.sepsisFlags.length, f => `${f.iaiWhy} without sepsis red flags: sepsis is a secondary differential. Escalate to SYS-03 if hypotension (SBP <90 / MAP <65), AMS, lactate ≥2, RR ≥25 or RR ≥22 with SpO2 <95, oliguria, or pressors${f.hr > 110 ? ' (maternal HR ' + f.hr + ' with fever alone is expected with IAI)' : ''}`],
     ['SYS-03', 12, f => (f.kw.chills || f.kw.foulLochia) && ob(f), () => 'Chills / foul lochia or discharge'],
     ['SYS-03', 40, f => f.postpartum && f.kw.foulLochia, () => 'Foul or purulent lochia postpartum'],
     // LND-04
     ['LND-04', 94, f => f.febrile && f.iaiContext && f.fetalTachy && !f.sepsisFlags.length, f => `Maternal fever (${f.feverText}) plus fetal tachycardia${f.fhr > 160 ? ' (FHR ' + f.fhr + ')' : ''} in labor / ROM: classic IAI (LND-04)`],
     ['LND-04', 92, f => f.febrile && f.iaiContext && !f.sepsisFlags.length, f => `${f.iaiWhy} (${f.feverText}) without sepsis red flags: IAI first (LND-04)`],
+    ['LND-04', 95, f => f.febrile && f.iaiContext && f.iaiFeatures.length >= 2 && !f.sepsisFlags.length, f => `Maternal fever with ${f.iaiFeatures.join(', ')}: strong IAI picture (LND-04)`],
     ['LND-04', 90, f => f.kw.iai && f.antepartum, () => 'Intraamniotic infection / chorio keyword'],
     ['LND-04', 80, f => f.febrile && f.iaiContext && f.sepsisFlags.length, f => `${f.iaiWhy} with sepsis red flags: IAI is the likely source; run the sepsis bundle first (SYS-03)`],
     // PP-01
@@ -378,17 +310,22 @@
     ['LND-08', 30, f => f.priorCS && f.antepartum, () => 'Prior cesarean'],
     // ANT
     ['ANT-01', 84, f => f.kw.rom && f.antepartum, () => 'Rupture of membranes / leaking fluid'],
-    ['ANT-01', 88, f => f.kw.rom && f.antepartum && !f.febrile && (/\bPPROM\b|preterm (premature |prelabor )?rupture/i.test(f.positiveText) || f.ga < 37), f => `ROM before 37 weeks${f.gaWeeks !== undefined ? ' (' + f.gaWeeks + 'w' + (f.gaDays ? f.gaDays + 'd' : '') + ')' : ''} → PPROM (ANT-01 tree by gestational age)`],
+    ['ANT-01', 88, f => f.kw.rom && f.antepartum && !f.febrile && (/\bPPROM\b|preterm (premature |prelabor )?rupture/i.test(f.raw) || f.ga < 37), f => `ROM before 37 weeks${f.gaWeeks !== undefined ? ' (' + f.gaWeeks + 'w' + (f.gaDays ? f.gaDays + 'd' : '') + ')' : ''} → PPROM (ANT-01 tree by gestational age)`],
     ['ANT-02', 86, f => f.kw.pretermLabor && f.antepartum, () => 'Preterm labor keyword'],
     ['ANT-02', 80, f => f.kw.contractions && f.ga >= 20 && f.ga < 37 && f.antepartum, f => `Contractions at ${f.gaWeeks}w${f.gaDays ? f.gaDays + 'd' : ''} (<37w)`],
     ['ANT-02', 20, f => f.kw.pretermWord && f.antepartum, () => 'Preterm'],
     ['ANT-03', 80, f => f.kw.cerclage, () => 'Cerclage / short cervix / insufficiency'],
     ['ANT-05', 68, f => f.kw.diabetes && (ob(f)), () => 'Diabetes in pregnancy keyword'],
+    ['ANT-GLP1', 92, f => f.kw.glp1, () => 'GLP-1 receptor agonist / named agent (Ozempic, Wegovy, Mounjaro, and others)'],
+    ['ANT-CSABX', 94, f => f.kw.csabx && (ob(f) || f.route === 'cesarean' || f.priorCS), () => 'Cesarean antibiotic prophylaxis / adjunctive azithromycin / C/SOAP'],
+    ['ANT-SYPH', 95, f => f.kw.syphilis && ob(f), () => 'Syphilis / RPR / Bicillin in pregnancy or postpartum'],
+    ['ANT-SUDSC', 95, f => f.kw.sudScreen && ob(f) && !f.kw.sudTreat, () => 'Substance use screening or urine drug testing at delivery admission'],
+    ['ANT-SUDSC', 88, f => f.kw.sudScreen && ob(f) && f.kw.sudTreat, () => 'Substance use screening / testing also applies; management is on the substance use card'],
     ['ANT-06', 66, f => f.kw.steroids && ob(f), () => 'Antenatal corticosteroid keyword'],
     ['ANT-06', 50, f => f.antepartum && f.ga >= 23 && f.ga < 34 && (f.kw.rom || f.kw.contractions || f.kw.pretermLabor || f.kw.bleeding), f => `GA ${f.gaWeeks}w (23–33+6) with possible delivery within 7 days → ACS`],
     ['ANT-07', 90, f => f.kw.pas && f.kw.bleeding, () => 'Previa / PAS with bleeding'],
     ['ANT-07', 84, f => f.kw.pas, () => 'Previa / accreta spectrum'],
-    ['ANT-07', 92, f => /previa/i.test(f.positiveText) && f.priorCS, () => 'Previa with prior cesarean → high placenta accreta spectrum risk (ANT-07)'],
+    ['ANT-07', 92, f => /previa/i.test(f.raw) && f.priorCS, () => 'Previa with prior cesarean → high placenta accreta spectrum risk (ANT-07)'],
     ['ANT-07', 96, f => f.kw.placentaStuck, () => 'Placenta will not separate → treat as unexpected PAS: leave it in situ (ANT-07); hemorrhage via PP-01'],
     ['ANT-07', 70, f => f.kw.abruption && f.antepartum, () => 'Abruption: no abruption card in this set; placental bleeding card (previa / PAS) with PP-01 hemorrhage readiness; tracing on LND-01'],
     ['LND-08', 88, f => f.kw.uterineRupture && f.antepartum, () => 'Uterine rupture / scar dehiscence: TOLAC card (LND-08), emergency cesarean'],
@@ -424,13 +361,19 @@
     ['GYNB-04', 88, f => f.kw.torsion && !f.kw.sob, () => 'Torsion / sudden unilateral pain keyword'],
     ['GYNB-04', 50, f => f.kw.pelvicPain && f.kw.mass && !f.hcgPositive, () => 'Pelvic pain with adnexal mass'],
     ['GYNB-04', 88, f => f.kw.mass && (f.kw.suddenPain || (f.kw.pelvicPain && f.kw.nausea)) && !f.pregnant, () => 'Sudden or vomiting-associated pain with an ovarian cyst/mass → suspected torsion'],
-    ['GYNB-04', 86, f => f.kw.hemCyst && !f.pregnant, () => 'Ruptured / hemorrhagic cyst → GYN-04 tree (CSM house pathway: stable = observe, serial Hgb; unstable = OR)'],
+    ['GYNB-04', 86, f => f.kw.hemCyst && !f.pregnant, () => 'Ruptured / hemorrhagic cyst → GYN-04 tree (local pathway: stable = observe, serial Hgb; unstable = OR)'],
     ['GYNB-04', 40, f => f.kw.pelvicPain && f.kw.notPregnant, () => 'Pelvic pain, not pregnant'],
     ['GYNB-05', 70, f => f.kw.mass && !f.hcgPositive, () => 'Adnexal mass / cyst keyword'],
-    ['GYNB-06', 83, f => f.kw.pyelo && /pyelo|CVA|costovertebral|flank pain|kidney stone|renal colic|nephrolith|ureteral stone|hydronephrosis/i.test(f.positiveText), () => 'Pyelonephritis / stone / CVA tenderness keyword'],
+    ['GYNB-06', 83, f => f.kw.pyelo && !ob(f), () => 'Pyelonephritis / stone / CVA tenderness keyword (not in pregnancy or postpartum; ANT-STI holds that pathway for now)'],
     ['GYNB-07', 86, f => f.kw.iud, () => 'IUD / implant keyword'],
     ['GYNB-08', 84, f => f.kw.cpp, () => 'Chronic pelvic pain keyword'],
     ['GYNB-09', 87, f => f.kw.posthyst, () => 'Post-hysterectomy / cuff keyword'],
+    // ANT-TRAUMA (13 Nov 2026): blunt trauma / fall / MVC / abdominal injury in a pregnant patient. Not postpartum-only; not the broader ED `trauma` terms (chest pain, overdose, stroke, syncope).
+    ['ANT-TRAUMA', 94, f => f.kw.pregTrauma && f.pregnant, () => 'Trauma / fall / MVC / blunt abdominal injury in pregnancy'],
+    ['ANT-STI', 93, f => f.kw.stiLD && ob(f), () => 'STI / syphilis / HSV / GC-CT / BV / yeast, or unknown HIV or hepatitis B status, in pregnancy or postpartum'],
+    // ANT-SUD (15 Nov 2026): substance use / MOUD / withdrawal / overdose / positive UDS in pregnancy or postpartum. Severe BP keeps ANT-04 on top; ANT-SUD is offered alongside.
+    ['ANT-SUD', 93, f => f.kw.pregSud && ob(f), () => 'Substance use / MOUD / withdrawal / overdose / positive drug screen in pregnancy or postpartum'],
+    ['ANT-UTI', 95, f => f.kw.pregUti && ob(f), () => 'UTI / pyelo / dysuria / flank pain / CVA tenderness in pregnancy or postpartum'],
     // ED-to-OB
     ['ED-OB', 45, f => f.kw.ed && ob(f), () => 'Pregnant or ≤6 wk postpartum patient in the main ED (ED-to-OB pathway)'],
     ['ED-OB', 25, f => f.kw.ed && f.kw.trauma && ob(f), () => 'Non-OB signs/symptoms in the ED'],
@@ -475,11 +418,6 @@
       .sort((a, b) => b.score - a.score);
   }
 
-  // ---------- safety escalation (staging; clinical sign-off required) ----------
-  // These are symptom-based reasons for urgent human assessment, not diagnoses,
-  // treatment orders, billing inferences, or permission to discharge if no rule fires.
-  function safetyAssessment(f, options = {}) { return RF.combine(S.assess(f, options), redFlags(f), options); }
-
   // ---------- red flags ----------
   function redFlags(f) {
     const out = [];
@@ -488,11 +426,11 @@
     if (f.kw.seizure && f.obContext) out.push({ level: 'red', text: 'SEIZURE: treat as eclampsia — magnesium per formulary' });
     if (f.obContext && f.sepsisFlags.length && f.infectionPicture) out.push({ level: 'red', text: 'SEPSIS RED FLAGS (' + f.sepsisFlags.join(', ') + '): time-zero bundle; antibiotics within 1 h (SYS-03)' + (f.iaiContext ? '; IAI is the likely source (LND-04)' : '') });
     else if (f.sirs.length >= 2 && f.obContext && !f.iaiContext) out.push({ level: 'red', text: 'SEPSIS SCREEN POSITIVE (≥2): time-zero bundle; antibiotics within 1 h (SYS-03)' });
-    else if (f.febrile && f.iaiContext) out.push({ level: 'amber', text: f.iaiWhy.toUpperCase() + ' without sepsis red flags: treat as suspected IAI (LND-04); recheck VS and escalate to SYS-03 if HR >110, SBP <90 / MAP <65, RR ≥22, SpO2 <95, AMS, lactate ≥2, or oliguria' });
+    else if (f.febrile && f.iaiContext) out.push({ level: 'amber', text: f.iaiWhy.toUpperCase() + ' without sepsis red flags: treat as suspected IAI (LND-04); recheck VS and escalate to SYS-03 if hypotension (SBP <90 / MAP <65), AMS, lactate ≥2, RR ≥25 or RR ≥22 with SpO2 <95, oliguria, or pressors' + (f.hr > 110 ? '; maternal tachycardia with fever alone is expected with IAI' : '') });
     else if (f.feverC && f.obContext) out.push({ level: 'amber', text: 'FEVER ≥38.0 °C: run the sepsis screen' + (f.postpartum && f.lowGradeFever ? '; low-grade, no red flags: look for the source' : '') });
     if (f.pphByQbl) out.push({ level: 'red', text: 'PPH (CMQCC Stage 1): QBL ' + f.qbl + ' mL ≥ ' + f.qblThreshold });
     if (f.qbl > 1500) out.push({ level: 'red', text: 'QBL >1500 mL: Stage 3 — OR, MTP 1:1:1 (PP-01 pearl)' });
-    if (f.abnormalVS && f.obContext) out.push({ level: f.hr >= 110 ? 'red' : 'amber', text: 'ABNORMAL VS (CMQCC): HR ≥110, BP ≤85/45, or SpO2 <95%' });
+    if (f.abnormalVS && f.obContext) out.push({ level: 'amber', text: 'ABNORMAL VS (CMQCC): HR ≥110, BP ≤85/45, or SpO2 <95%' });
     if (f.shockIndex >= 0.9 && f.obContext) out.push({ level: 'red', text: 'SHOCK INDEX ' + f.shockIndex + ' (≥0.9)' });
     if (f.hcgPositive && f.kw.unstable && !(f.ga >= 14)) out.push({ level: 'red', text: 'UNSTABLE + POSITIVE hCG → OPERATING ROOM, not another quantitative (GYN-01)' });
     if (f.kw.cat3) out.push({ level: 'red', text: 'CATEGORY III: resuscitate while you move toward delivery (LND-01)' });
@@ -536,15 +474,8 @@
     let card = tables.cards[topicId]; if (!card) return null;
     if (card.same_as) card = tables.cards[card.same_as];
     const ctx = ctxFor(f); const icd = [];
-    const confirmation = f.clinicianConfirmation;
-    if (!confirmation || confirmation.confirmed !== true || confirmation.topicId !== topicId)
-      return {ctx, icd:[], cpt:[], em:[], tableVersion:tables.version, confirmationRequired:true, caution:'Coding withheld: requires explicit independent clinician confirmation of the diagnosis/topic. Narrative wording is not confirmation.'};
-    const confirmedPE = confirmation.diagnosis === 'PE';
-    const confirmedDVT = confirmation.diagnosis === 'DVT';
-    const suppressDiagnosisICD = topicId === 'SYS-02' && !confirmedPE && !confirmedDVT;
     const v = c => validation && validation.codes[c] ? validation.codes[c] : null;
-    for (const e of suppressDiagnosisICD ? [] : (card.icd || [])) {
-      if (topicId === 'SYS-02' && ((/deep|DVT|phlebothrombosis/i.test(e.label) && !confirmedDVT) || (/thromboembolism \(PE\)/i.test(e.label) && !confirmedPE) || /Long-term/i.test(e.label))) continue;
+    for (const e of card.icd || []) {
       if (!whenOk(e.when, f)) continue;
       const cs = [];
       const pick = e.codes[ctx] || (ctx === 'cb' && f.ga !== undefined ? e.codes[f.ga < 28 ? 't2' : 't3'] : null) || e.codes.any || e.codes.u;
@@ -558,7 +489,7 @@
     if (z) { const vv = v(z.code); icd.push(Object.assign(z, { alt: false, secondary: true, verified: !!(vv && vv.fy2026), cms: vv ? vv.desc_fy2026 : null, fy2027: !!(vv && vv.fy2027) })); }
     const cpt = (card.cpt || []).filter(c => whenOk(c.when, f));
     const em = tables.em.filter(e => whenOk(e.when, f));
-    return { ctx, icd, cpt, em, tableVersion: tables.version, caution: suppressDiagnosisICD ? 'No diagnosis-specific ICD inferred: symptoms/prophylaxis do not establish the matched condition. Code only clinician-documented diagnoses.' : null };
+    return { ctx, icd, cpt, em, tableVersion: tables.version };
   }
 
   // ---------- privacy check ----------
@@ -583,36 +514,182 @@
     'GYNB-02': ['GYNB-05', 'PP-02'], 'GYNB-03': ['GYNB-04', 'GYNB-06'], 'GYNB-04': ['GYNB-05', 'GYNB-01'], 'GYNB-05': ['GYNB-04'],
     'GYNB-06': ['SYS-03', 'GYNB-03'], 'GYNB-07': ['GYNB-01', 'GYNB-03'], 'GYNB-08': ['GYNB-05', 'GYNB-03'], 'GYNB-09': ['SYS-02', 'GYNB-03'],
     'GYNB-10': ['GYN-02', 'GYNB-01'],
+    'ANT-UTI': ['ANT-STI', 'SYS-03'],
+    'ANT-SUD': ['ANT-SUDSC', 'ANT-04', 'ANT-08'],
+    'ANT-GLP1': ['ANT-05'],
+    'ANT-CSABX': ['LND-05', 'LND-04'],
+    'ANT-SYPH': ['ANT-STI'],
+    'ANT-STI': ['ANT-SYPH'],
+    'ANT-SUDSC': ['ANT-SUD'],
   };
-  function padAlternates(ranked) {
+  function padAlternates(ranked, f) {
     if (!ranked.length) return ranked;
     const out = ranked.slice(); const have = new Set(out.map(r => r.id));
     for (const id of RELATED[out[0].id] || []) {
       if (out.length >= 3) break;
+      if (id === 'GYNB-06' && f && ob(f)) continue; // never offer the non-pregnant pyelo card in pregnancy or postpartum
       if (!have.has(id)) { out.push({ id, score: 0, why: ['Related card for ' + out[0].id + ' (no direct rule match)'] }); have.add(id); }
     }
     return out;
   }
 
-  function triage(text, content, tables, validation, options = {}) {
-    const f = parse(text, options);
-    f.clinicianConfirmation = options.clinicianConfirmation || null;
-    const ranked = score(f);
-    const safety = safetyAssessment(f, options);
+  // ---------- v67 clinician search (17 Dec 2026): Doc-approved dedicated-card routing ----------
+  // Card ids verified against js/content.js at c84d474: LND-09 Umbilical cord prolapse, LND-10 Uterine rupture,
+  // SYS-05 Amniotic fluid embolism, SYS-04 Maternal cardiac arrest, ANT-11 Eclampsia, ANT-10 Delivery timing.
+  const DR = {
+    cord: /\bcord prolapse\b|\bprolapsed (?:umbilical )?cord\b|\bfunic presentation\b|\bprolapse of the (?:umbilical )?cord\b/i,
+    rupture: /\buterine rupture\b|\bruptured uterus\b|\brupture of the uterus\b|\buterine (?:scar )?dehiscence\b/i,
+    afe: /amniotic fluid embol|\bAFE\b|anaphylactoid syndrome of pregnancy/i,
+    arrest: /cardiac arrest|\bcode blue\b|\bCPR\b|perimortem cesar\w*|resuscitative hysterotomy/i,
+    eclampWord: /(?<!pre-)(?<!pre)\beclamp(?:sia|tic)\b/i,
+    seizure: /\bseiz(?:ure|ures|ing)\b|convuls|tonic.?clonic/i,
+    vasa: /\bvasa pra?evia\b/i,
+    vasaAcute: /bleed|hemorrhag|\bROM\b|\bSROM\b|\bAROM\b|rupture of (?:the )?membranes|water broke|bradycard|decel|category\s*(?:II|III|2|3)\b|\bcat\s*(?:II|III|2|3)\b|acute|gush|emergenc/i,
+    vasaFhr: /bradycard|decel|category\s*(?:II|III|2|3)\b|\bcat\s*(?:II|III|2|3)\b|\bFHR\b|fetal heart|tracing|sinusoidal/i,
+  };
+  function dedicatedRoute(f, ranked) {
+    const t = String(f.raw || '');
+    if (DR.cord.test(t)) return { id: 'LND-09', why: 'Cord prolapse / prolapsed cord / funic presentation: dedicated cord prolapse card (LND-09)' };
+    if (DR.rupture.test(t)) return { id: 'LND-10', why: 'Uterine rupture / ruptured uterus / uterine dehiscence: dedicated uterine rupture card (LND-10)' };
+    if (DR.afe.test(t)) return { id: 'SYS-05', why: 'Amniotic fluid embolism / AFE / anaphylactoid syndrome of pregnancy: dedicated AFE card (SYS-05)' };
+    if (DR.arrest.test(t)) return { id: 'SYS-04', why: 'Maternal cardiac arrest / code blue / CPR / perimortem cesarean / resuscitative hysterotomy: dedicated cardiac arrest card (SYS-04)' };
+    const ew = DR.eclampWord.test(t);
+    if (ew || (DR.seizure.test(t) && f.obContext && !!f.kw.seizure)) return { id: 'ANT-11', why: ew ? 'Eclampsia / eclamptic: dedicated eclamptic seizure card (ANT-11)' : 'Seizure in pregnancy or postpartum: treat as eclampsia, dedicated eclamptic seizure card (ANT-11)' };
+    // v71 (19 Dec 2026): dedicated vasa previa card ANT-VP (planned and acute pathways on one card).
+    if (DR.vasa.test(t)) {
+      if (DR.vasaAcute.test(t)) {
+        if (DR.vasaFhr.test(t)) return { id: 'ANT-VP', why: 'Vasa previa with fetal bradycardia / tracing change: dedicated vasa previa card (ANT-VP), acute pathway; tracing card (LND-01) and hemorrhage readiness (PP-01) listed alongside', force: true, also: ['LND-01', 'PP-01'] };
+        if (f.postpartum) return { id: 'ANT-VP', why: 'Vasa previa with bleeding after birth: dedicated vasa previa card (ANT-VP); hemorrhage card (PP-01) listed alongside', force: true, also: ['PP-01'] };
+        return { id: 'ANT-VP', why: 'Vasa previa with bleeding / rupture of membranes: dedicated vasa previa card (ANT-VP), acute pathway; hemorrhage readiness (PP-01) listed alongside', force: true, also: ['PP-01'] };
+      }
+      return { id: 'ANT-VP', why: 'Vasa previa, planned / antepartum: dedicated vasa previa card (ANT-VP); delivery timing (ANT-10) listed alongside', force: true, also: ['ANT-10'] };
+    }
+    return null;
+  }
+
+  // v84 (29 Dec 2026): LND-11 Non-viable labor / IUFD routing (routing notes on FD-LND-11).
+  // LND-11 PRIMARY for confirmed IUFD / non-viable labor >=13w0d; GYN-02 PRIMARY <13w0d;
+  // SYS-03 opens FIRST when septic (LND-11 listed as source); LND-10 opens FIRST for suspected rupture;
+  // a living fetus (cardiac activity present) is never routed to LND-11.
+  const IUFD = {
+    term: /\bIUFD\b|\bIUFDs\b|stillbirth|stillborn|still birth|\bfetal demise\b|intrauterine (?:fetal )?(?:death|demise)|\bfetal death\b|\bdemise\b|non-?\s?viable/i,
+    living: /cardiac activity (?:is |was )?(?:present|seen|detected|noted)|heartbeat (?:is |was )?(?:present|seen|detected)|heart tones (?:are |were )?(?:present|heard)|living fetus|viable fetus|(?:fetus|baby) (?:is |was )?(?:alive|living|viable)|positive (?:fetal )?(?:heart|cardiac)/i,
+    earlyWord: /miscarriage|early pregnancy loss|\bSAB\b|\bEPL\b|first[- ]trimester/i,
+    rupture: /rupture|dehiscence/i,
+    sepsis: /\bsepsis\b|\bseptic\b/i,
+  };
+  function iufdRoute(f) {
+    const t = String(f.raw || '');
+    if (!IUFD.term.test(t)) return null;
+    if (IUFD.living.test(t)) return null;
+    if (IUFD.rupture.test(t) || f.kw.uterineRupture) return { id: 'LND-10', why: 'Suspected uterine rupture with IUFD / non-viable labor: uterine rupture card (LND-10) opens first; IUFD source card (LND-11) listed alongside', force: true, also: ['LND-11'] };
+    if (IUFD.sepsis.test(t)) return { id: 'SYS-03', why: 'Septic IUFD / non-viable labor: maternal sepsis card (SYS-03) opens first; IUFD source card (LND-11) listed alongside', force: true, also: ['LND-11'] };
+    const early = (f.ga !== undefined && (f.gaWeeks < 13)) || (f.ga === undefined && IUFD.earlyWord.test(t));
+    if (early) return { id: 'GYN-02', why: 'Early pregnancy loss <13w0d: GYN-02 is primary; non-viable labor / IUFD card (LND-11) listed alongside', force: true, also: ['LND-11'] };
+    return { id: 'LND-11', why: 'IUFD / stillbirth / fetal demise / non-viable labor: dedicated non-viable labor / IUFD card (LND-11)', force: true, also: ['GYN-02'] };
+  }
+  function applyDedicated(f, ranked) {
+    const d = dedicatedRoute(f, ranked) || iufdRoute(f);
+    if (!d) return { ranked, route: null };
+    const out = ranked.map(r => Object.assign({}, r, { why: (r.why || []).slice() }));
+    let hit = out.find(r => r.id === d.id);
+    const max = out.length ? Math.max(...out.map(r => r.score)) : 0;
+    if (!hit) {
+      hit = { id: d.id, score: 0, why: [] }; out.push(hit);
+    }
+    hit.score = Math.round((Math.max(max, hit.score) + 2) * 10) / 10;
+    hit.why.unshift(d.why + ' [dedicated route]');
+    out.sort((a, b) => b.score - a.score);
+    if (d.also && d.also.length) {
+      // v71: keep the companion cards (e.g. LND-01 / PP-01 / ANT-10 for vasa previa) listed right after the dedicated card.
+      const also = d.also.filter(id => id !== d.id).map(id => out.find(r => r.id === id) || { id, score: 0, why: ['Companion card for ' + d.id] });
+      const rest = out.filter(r => r.id !== d.id && !d.also.includes(r.id));
+      return { ranked: [out.find(r => r.id === d.id)].concat(also, rest), route: d };
+    }
+    return { ranked: out, route: d };
+  }
+
+  // ---------- v67 clinician search: topic lookup fallback (only when no triage rule fires) ----------
+  // Single words / short queries such as "chorio" or "pre-e" name a topic but carry no GA or context, so no scoring rule fires.
+  const TOPICS = [
+    ['LND-04', /\bchorio\w*|\bIAI\b|intra-?amniotic infection|\btriple i\b/i],
+    ['ANT-04', /\bpre-?e\b|pre-?eclamp|\bPEC\b|severe features|\bHELLP\b|gestational hypertension|\bghtn\b|labetalol|nifedipine|hydralazine|severe[- ]range (?:bp|blood pressure)/i],
+    ['ANT-11', /(?<!pre-)(?<!pre)\beclamp(?:sia|tic)\b|\bmag\b|magnesium|\bmgso4\b/i],
+    ['ANT-01', /\bP?PROM\b|rupture of membranes|water broke/i],
+    ['ANT-02', /\bPTL\b|preterm labor/i],
+    ['ANT-05', /\bGDM\b|\bA[12]GDM\b|gestational diabetes|\bdiabetes\b/i],
+    ['SYS-03', /\bsepsis\b|\bseptic\b/i],
+    ['SYS-02', /\bDVT\b|\bPE\b|\bVTE\b|pulmonary embol|deep vein|\bthrombo\w*/i],
+    ['ANT-10', /\bIUGR\b|\bFGR\b|cholestasis|\bICP\b|delivery timing|when to deliver/i],
+    ['ANT-SYPH', /\bsyphilis\b|\bRPR\b/i],
+    ['ANT-STI', /\bHSV\b|\bherpes\b|\bSTIs?\b/i],
+    ['ANT-TRAUMA', /\btrauma\b|\bMVA\b|\bMVC\b|motor vehicle/i],
+    ['ANT-09', /\bDFM\b|decreased fetal movement|\bNST\b|\bBPP\b/i],
+    ['PP-01', /\bPPH\b|postpartum hemorrhage|\bmiso\b|misoprostol|\bTXA\b|\bJADA\b/i],
+    ['LND-03', /\bmiso\b|misoprostol|cytotec|cervidil|cervical ripening|\binduction\b|\bIOL\b/i],
+    ['LND-02', /\bpit\b|pitocin|oxytocin|\bepidural\b|labor arrest|augmentation/i],
+    ['ANT-CSABX', /\bCS\b|\bc-?\s?sections?\b|cesarean prophylaxis|cesarean antibiotics/i],
+    ['LND-08', /\bCS\b|\bc-?\s?sections?\b|\bcesarean\b|\bTOLAC\b|\bVBAC\b|trial of labor/i],
+    ['LND-05', /\bGBS\b|group b strep/i],
+    ['FORMULARY', /\bRh\b|rhogam|\banti-?D\b|formulary|\bmag\b|magnesium|\bpit\b|pitocin|oxytocin/i],
+    ['ANT-06', /betamethasone|celestone|antenatal steroids/i],
+    ['ANT-07', /\bplacenta previa\b|\baccreta\b/i],
+    ['ANT-08', /hyperemesis|\bNVP\b/i],
+    ['ANT-03', /cerclage|short cervix/i],
+    ['PP-02', /\banemia\b|iron infusion|\bIV iron\b/i],
+    ['LND-06', /shoulder dystocia/i],
+    ['ANT-UTI', /\bUTI\b|\bpyelo\w*/i],
+  ];
+  const TOPIC_MAX_WORDS = 6;
+  function topicLookup(text, content) {
+    const t = String(text || '').trim();
+    if (!t) return [];
+    if (t.split(/\s+/).filter(Boolean).length > TOPIC_MAX_WORDS) return [];
+    const ids = [];
+    for (const [id, re] of TOPICS) if (re.test(t) && !ids.includes(id)) ids.push(id);
+    const known = id => !content || content.items.some(i => (i.kind === 'card' && i.id === id) || (i.kind === 'diagram' && i.card === id));
+    return ids.filter(known).slice(0, 4);
+  }
+
+  function triage(text, content, tables, validation) {
+    const f = parse(text);
+    const dd = applyDedicated(f, score(f));
+    const ranked = dd.ranked;
     const top = ranked[0] || null;
+    let topic = null;
+    if (!top) {
+      const ids = topicLookup(text, content);
+      if (ids.length) topic = ids;
+    }
     const resolve = id => {
       const diag = content ? diagramFor(id, content) : null;
       const card = content ? content.items.find(i => i.kind === 'card' && i.id === id) : null;
       return { id, diagram: diag, card };
     };
-    return {
-      facts: f, ranked, safety, flags: safety.alerts, privacy: privacyCheck(text),
-      top: top ? Object.assign(resolve(top.id), top) : null,
-      alternates: padAlternates(ranked).slice(1, 4).map(r => Object.assign(resolve(r.id), r)),
+    // Topic matches may name a topic whose content is an algorithm only (SYS-03 maternal sepsis has no separate card).
+    const resolveTopic = id => {
+      const x = resolve(id);
+      if (!x.card && !x.diagram && content) x.diagram = content.items.find(i => i.kind === 'diagram' && i.card === id) || null;
+      return x;
+    };
+    const out = {
+      facts: f, ranked, flags: redFlags(f), privacy: privacyCheck(text),
+      top: top ? Object.assign(resolve(top.id), top) : (topic ? Object.assign(resolveTopic(topic[0]), { score: 0, topicMatch: true, why: ['Topic match: "' + String(text).trim() + '" names this topic. No gestational-age or triage scoring ran.'] }) : null),
+      alternates: topic ? topic.slice(1).map(id => Object.assign(resolveTopic(id), { score: 0, topicMatch: true, why: ['Topic match (no triage scoring ran)'] })) : padAlternates(ranked, f).slice(1, 4).map(r => Object.assign(resolve(r.id), r)),
       coding: top && tables ? codes(top.id, f, tables, validation) : null,
     };
+    // Only present when they apply, so every other result keeps its previous shape exactly.
+    if (topic) out.topicMatch = true;
+    if (dd.route && dd.route.note) out.routeNote = dd.route.note;
+    return out;
   }
 
-  const api = { parse, score, redFlags, codes, privacyCheck, triage, safetyAssessment, normalizeText, affirmedText, screenQuestions: S.QUESTIONS, redFlagItems: RF.items, evaluateRedFlags: RF.evaluate, RULES, KW };
+  // v67 clinician search (17 Dec 2026): OB shorthand vocabulary (topic lookup + Browse aliases). Kept outside KW so parsed facts are unchanged.
+  const SHORTHAND = Object.freeze({
+    'pre-e': R('\bpre-?e\b'), mag: R('\bmag\b|magnesium|\bmgso4\b'), miso: R('\bmiso\b|misoprostol|cytotec'),
+    pit: R('\bpit\b|pitocin|oxytocin'), cs: R('\bCS\b|c-?\s?sections?|cesar[ei]an|\bc\/s\b'), antiHTN: R('labetalol|nifedipine|hydralazine'),
+    epidural: R('epidural'), rh: R('\bRh\b|rhogam|rhesus|\banti-?D\b'), chorio: R('\bchorio\w*'),
+  });
+  const api = { parse, score, redFlags, codes, privacyCheck, triage, RULES, KW, topicLookup, dedicatedRoute, SHORTHAND };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TriageEngine = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -1,18 +1,19 @@
-/* Nurse complaint-tree UI (TEST build). One language per page: every string on a page comes
+/* Nurse complaint-tree UI (LIVE CANDIDATE: English-only UI; the ES dictionary is dormant and unreachable unless NURSE_UI_LANGS is set by a test harness). One language per page: every string on a page comes
  * from ONE dictionary (EN or ES). SBAR copy text is English for the chart (Doc NF17).
  * Uses only getElementById / innerHTML / element listeners (no document-level listeners). */
 (function(root){
  'use strict';
  const N=root.NurseFlow,PR=root.NurseProtocols,NC=root.NurseCards,D=root.DisplayNames,C=root.CONTENT;
+ const dhtml=it=>D&&typeof D.html==='function'?D.html(it):String(it&&it.html||''); // live display-names.js has no html(); use the card html as the physician app does
  const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const STR={
-  en:{title:'Nurse triage (TEST)',test:'TEST / PRACTICE SITE: not for patient care. Do not enter real patient information.',back:'Back',next:'Next',yes:'Yes',no:'No',unsure:'Unsure',none:'None of these',noRest:'All others No',
+  en:{title:'Nurse triage',test:'Decision support only: not unit policy. Emergency? Activate rescue now. Do not enter names, MRNs or dates of birth.',back:'Back',next:'Next',yes:'Yes',no:'No',unsure:'Unsure',none:'None of these',noRest:'All others No',
    hpi:'Free text (optional, any time): can only raise acuity. No names, MRNs or dates of birth.',
    rescue:'Emergency? Activate rescue now. Never wait to finish this form.',
    gate:'Act now: is any of these happening?',gateHit:'EMERGENT: activate rescue now.',toResult:'Go to result / SBAR',contOpt:'Continue (optional)',
    gateLock:'A positive answer can only be changed through documented clinician reassessment.',
    vitals:'Vital signs',sbp:'SBP',dbp:'DBP',hr:'Maternal pulse (not FHR)',hrHint:'Maternal pulse: palpate or pulse oximeter; not the FHR.',spo2:'SpO2 %',nm:'Not measured',nmHold:'Not measured or invalid holds disposition; never delays rescue.',
-   plang:'Patient’s preferred language',pen:'English',pes:'Spanish',pother:'Other',interp:'Interpreter',ipro:'Professional interpreter (record ID)',iqb:'Qualified bilingual clinician (CSM-qualified)',ifam:'Family, friend, partner or minor',inone:'None',
+   plang:'Patient’s preferred language',pen:'English',pes:'Spanish',pother:'Other',interp:'Interpreter',ipro:'Professional interpreter (record ID)',iqb:'Qualified bilingual clinician (unit-qualified)',ifam:'Family, friend, partner or minor',inone:'None',
    interpNote:'Family/partner/minor interpreting never counts as professional and makes IPV/SI screening not private.',
    status:'Pregnancy status',su:'Unknown',slt:'Less than 20 weeks',sge:'20 weeks or more',spp:'Postpartum',sppNote:'Postpartum = delivered at ≥20 weeks. Pregnancy loss/abortion <20 weeks → choose “Less than 20 weeks”.',
    conflict:'Free text conflicts with the pregnancy status. All status-hidden questions are shown until resolved.',
@@ -27,12 +28,12 @@
    followUp:'Emergency transfer to L&D/OR/ICU/ED: never delay; hand off open screening items.',unsureYes:'Unsure counts as Yes.',
    sections:'Sections',sec:{gate:'Act now',vitals:'Vitals / language',status:'Status',universal:'Other emergencies',pick:'Complaint',tree:'Complaint questions',safety:'Safety screen',addon:'Trauma add-on',catch:'Anything else',result:'Result / SBAR',protocols:'Protocols'},
    openProto:'Open protocol',noProto:'No protocol in this app',finish:'Finish screening (tap to return):',dischargeBlocked:'Discharge/transfer blocked until vitals + safety screen are complete.',dischargeOk:'Vitals + safety screen complete.',protoHdr:'Protocol (English clinician content)',protoBack:'Back to nurse triage',protoLib:'All protocols',allDone:'All sections screened.',
-   provBadge:'PROVISIONAL',emergencyCard:'Emergency action card',finishN:'Finish screening',
+   provBadge:'',emergencyCard:'Emergency action card',finishN:'Finish screening',
    dischargeHome:'Discharge home / non-emergency transfer: BLOCKED until complete:',dischargeHomeOk:'Discharge home / non-emergency transfer: required screening complete.',
    emergencyTransfer:'Emergency transfer to L&D/OR/ICU/ED: never delay; hand off open screening items.',
    defer:'Not completed…',deferred:'Not completed',deferWhy:'Reason (never records No; discharge stays blocked):',deferReason:{unstable:'Patient unstable/sedated',transferred:'Transferred to higher care',declined:'Patient declined',no_interpreter:'Interpreter unavailable'},
    confirm:'Confirm value',pulseCf:'Confirm maternal pulse (radial palpation)',pulseShort:'Confirm pulse',pulseFull:'Confirm maternal pulse (not FHR): {hr}. Palpate the radial pulse — this could be the fetal heart rate entered by mistake.',cfBtn:'Confirm',remeasure:'Re-measure',urgentProto:'Protocol (URGENT, not a bypass)',pulseWhy:'Could be the fetal heart rate entered by mistake: palpate the radial pulse. Alerts already apply.',cfNow:'Confirm or re-measure now',pulseHint:'Palpate radial pulse — make sure this is the maternal HR, not the FHR.',jump:'Relevant protocols',setStatus:'Set pregnancy status',relProto:'Relevant protocols',relNone:'Tap a tile: matching protocols appear here (in the bypass order).',allProto:'All protocols',relStatus:'Pregnancy status so far',deferRel:'Disposition released by documented deferral (never below URGENT): admit, transfer to L&D/higher care, or clinician bedside evaluation allowed; discharge home stays blocked.',implausible:'Implausible value: recheck. It counts only after you confirm.',vit:{hr:'HR',spo2:'SpO2',sbp:'SBP',dbp:'DBP'},
-   provCard:'PROVISIONAL card — pending Doc and Michael review. Not unit policy.',sources:'Sources',
+   provCard:'Not unit policy.',sources:'Sources',
    footer:'Decision support only · not unit policy · not the medical record · enter no PHI.'},
   es:{title:'Triaje de enfermería (PRUEBA)',test:'SITIO DE PRUEBA / PRÁCTICA: no es para la atención de pacientes. No ingrese información real de pacientes.',back:'Atrás',next:'Siguiente',yes:'Sí',no:'No',unsure:'No segura',none:'Ninguno de estos',noRest:'Todos los demás No',
    hpi:'Texto libre (opcional, en cualquier momento): solo puede aumentar la urgencia. Sin nombres, números de expediente ni fechas de nacimiento.',
@@ -40,7 +41,7 @@
    gate:'Actuar ya: ¿está ocurriendo alguno de estos?',gateHit:'EMERGENTE: active el rescate ahora.',toResult:'Ir al resultado / SBAR',contOpt:'Continuar (opcional)',
    gateLock:'Una respuesta positiva solo puede cambiarse mediante una reevaluación clínica documentada.',
    vitals:'Signos vitales',sbp:'Sistólica',dbp:'Diastólica',hr:'Pulso materno (no FCF)',hrHint:'Pulso materno: palpe o use el oxímetro de pulso; no es la FCF.',spo2:'SpO2 %',nm:'No medido',nmHold:'Un valor no medido o inválido detiene la disposición; nunca retrasa el rescate.',
-   plang:'Idioma preferido de la paciente',pen:'Inglés',pes:'Español',pother:'Otro',interp:'Intérprete',ipro:'Intérprete profesional (anote el número)',iqb:'Clínico bilingüe calificado (calificado por CSM)',ifam:'Familiar, amistad, pareja o menor de edad',inone:'Ninguno',
+   plang:'Idioma preferido de la paciente',pen:'Inglés',pes:'Español',pother:'Otro',interp:'Intérprete',ipro:'Intérprete profesional (anote el número)',iqb:'Clínico bilingüe calificado (calificado por la unidad)',ifam:'Familiar, amistad, pareja o menor de edad',inone:'Ninguno',
    interpNote:'La interpretación por familiar, pareja o menor nunca cuenta como profesional y hace que la evaluación de violencia y de ideas suicidas no sea privada.',
    status:'Estado del embarazo',su:'Desconocido',slt:'Menos de 20 semanas',sge:'20 semanas o más',spp:'Posparto',sppNote:'Posparto = parto a las 20 semanas o más. Pérdida del embarazo o aborto antes de 20 semanas → elija “Menos de 20 semanas”.',
    conflict:'El texto libre no coincide con el estado del embarazo. Se muestran todas las preguntas ocultas hasta resolverlo.',
@@ -55,12 +56,12 @@
    followUp:'Traslado de emergencia a L&D, quirófano, UCI o urgencias: nunca lo retrase; entregue los puntos de evaluación pendientes.',unsureYes:'No estoy segura cuenta como Sí.',
    sections:'Secciones',sec:{gate:'Actuar ya',vitals:'Signos vitales / idioma',status:'Estado',universal:'Otras emergencias',pick:'Motivo',tree:'Preguntas del motivo',safety:'Evaluación de seguridad',addon:'Complemento de trauma',catch:'Algo más',result:'Resultado / SBAR',protocols:'Protocolos'},
    openProto:'Abrir protocolo (en inglés)',noProto:'No hay protocolo en esta aplicación',finish:'Termine la evaluación (toque para volver):',dischargeBlocked:'Alta o traslado bloqueados hasta completar signos vitales y evaluación de seguridad.',dischargeOk:'Signos vitales y evaluación de seguridad completos.',protoHdr:'Protocolo (en inglés)',protoBack:'Volver al triaje de enfermería',protoLib:'Todos los protocolos',allDone:'Todas las secciones evaluadas.',
-   provBadge:'PROVISIONAL',emergencyCard:'Tarjeta de acción de emergencia',finishN:'Terminar evaluación',
+   provBadge:'',emergencyCard:'Tarjeta de acción de emergencia',finishN:'Terminar evaluación',
    dischargeHome:'Alta a casa o traslado no urgente: BLOQUEADOS hasta completar:',dischargeHomeOk:'Alta a casa o traslado no urgente: evaluación requerida completa.',
    emergencyTransfer:'Traslado de emergencia a L&D, quirófano, UCI o urgencias: nunca lo retrase; entregue los puntos de evaluación pendientes.',
    defer:'No completado…',deferred:'No completado',deferWhy:'Motivo (nunca registra No; el alta sigue bloqueada):',deferReason:{unstable:'Paciente inestable o sedada',transferred:'Trasladada a mayor nivel de atención',declined:'La paciente se negó',no_interpreter:'Intérprete no disponible'},
    confirm:'Confirmar valor',pulseCf:'Confirmar pulso materno (palpación radial)',pulseShort:'Confirmar pulso',pulseFull:'Confirme el pulso materno (no la FCF): {hr}. Palpe el pulso radial — podría ser la frecuencia cardiaca fetal anotada por error.',cfBtn:'Confirmar',remeasure:'Volver a medir',urgentProto:'Protocolo (URGENTE, sin acceso directo)',pulseWhy:'Podría ser la frecuencia cardiaca fetal anotada por error: palpe el pulso radial. Las alertas ya se aplican.',cfNow:'Confirme o mida de nuevo ya',pulseHint:'Palpe el pulso radial — asegúrese de que sea la FC materna y no la FCF.',jump:'Protocolos relevantes',setStatus:'Indicar estado del embarazo',relProto:'Protocolos relevantes',relNone:'Toque una opción: aquí aparecen los protocolos correspondientes (en el orden de acceso directo).',allProto:'Todos los protocolos',relStatus:'Estado del embarazo hasta ahora',deferRel:'Disposición liberada por un aplazamiento documentado (nunca menos que URGENTE): se permite ingreso, traslado a L&D o a un nivel mayor de atención, o evaluación clínica a la cabecera; el alta a casa sigue bloqueada.',implausible:'Valor poco probable: vuelva a medir. Solo cuenta después de confirmarlo.',vit:{hr:'FC',spo2:'SpO2',sbp:'Sistólica',dbp:'Diastólica'},
-   provCard:'Tarjeta PROVISIONAL — pendiente de revisión por Doc y Michael. No es política de la unidad.',sources:'Fuentes',
+   provCard:'No es política de la unidad.',sources:'Fuentes',
    footer:'Solo apoyo a la decisión · no es política de la unidad · no es el expediente médico · no ingrese información de salud protegida.',
    provisional:'Traducción provisional: pendiente de revisión por un clínico bilingüe calificado.'}
  };
@@ -94,7 +95,7 @@ function cfNowHTML(r,lang){const L=T(lang);const imp=r.implausible||[];
 // ND1: the required maternal-pulse confirm (HR <50) is a short chip appended AFTER the rescue/acuity text in the top row.
 // NE1: tapping it never confirms; it opens the vitals confirm block with the full visible wording and separate Confirm / Re-measure.
 function pulseChipHTML(r,lang){const L=T(lang);return r.pulseConfirmNeeded&&!(r.implausible||[]).some(x=>x.k==='hr')?' <button type="button" class="nf-chip nf-cfbtn nf-cfpulse" data-cfnow="1" data-act="pulseopen" data-val="1" aria-label="'+esc(L.pulseFull.replace('{hr}',r.vitals.v.hr))+'">'+esc(L.pulseShort+' '+r.vitals.v.hr)+'</button>':'';}
-// Michael t1993u: live "Relevant protocols" on the Act-now screen (same order as the bypass; NB1/NC7 bleeding order with the status known so far).
+// Live "Relevant protocols" on the Act-now screen (same order as the bypass; NB1/NC7 bleeding order with the status known so far).
 function relProtoHTML(r,lang){const L=T(lang),l=lang==='es'?'es':'en';const list=PR?PR.forResult(r):[];
  const body=list.length?list.map(t=>'<div class="nf-trig" data-reltrig="'+esc(t.key)+'"><b>'+esc(N.ITEMS[t.key]?N.ITEMS[t.key][l]:protoName(t.ids[0],lang))+'</b>'+t.links.map(x=>linkBtn(x,t,lang,false)).join('')+noteHTML(t,lang)+'</div>').join(''):'<p class="nf-hint">'+esc(L.relNone)+'</p>';
  return '<section class="nf-relproto" id="nf-relproto" data-rel="1"><h3>'+esc(L.relProto)+'</h3><p class="nf-hint" data-relstatus="'+esc(r.status)+'">'+esc(L.relStatus)+': '+esc((l==='es'?{unknown:'desconocido',lt20:'<20 semanas',ge20:'≥20 semanas',postpartum:'posparto'}:{unknown:'unknown',lt20:'<20 wk',ge20:'≥20 wk',postpartum:'postpartum'})[r.status]||r.status)+'</p>'+body+'<button type="button" class="nf-big" data-act="go" data-val="protocols" data-allproto="1">'+esc(L.allProto)+'</button></section>';}
@@ -166,7 +167,7 @@ const isNew=id=>/^(NC|EA)-/.test(id);
 function linkBtn(x,t,lang,compact){
  const L=T(lang),l=lang==='es'?'es':'en';const cond=x.cond&&PR.COND[x.cond]?' ('+PR.COND[x.cond][l]+')':'';const stl=PR.STATUS_LBL[t.status]?' · '+PR.STATUS_LBL[t.status][l]:'';
  const lbl=L.openProto;
- return '<button type="button" class="nf-proto'+(/^EA-/.test(x.id)?' nf-ea':'')+'" data-act="proto" data-val="'+esc(x.id)+'" data-key="'+esc(t.key)+'">'+(/^EA-/.test(x.id)?'':esc(lbl)+': ')+esc(protoName(x.id,lang))+esc(cond)+(compact?'':esc(stl))+(/^NC-/.test(x.id)?' <span class="nf-badge">'+esc(L.provBadge)+'</span>':'')+'</button>';
+ return '<button type="button" class="nf-proto'+(/^EA-/.test(x.id)?' nf-ea':'')+'" data-act="proto" data-val="'+esc(x.id)+'" data-key="'+esc(t.key)+'">'+(/^EA-/.test(x.id)?'':esc(lbl)+': ')+esc(protoName(x.id,lang))+esc(cond)+(compact?'':esc(stl))+(/^NC-/.test(x.id)&&L.provBadge?' <span class="nf-badge">'+esc(L.provBadge)+'</span>':'')+'</button>';
 }
 // NB3: gap/partial notes always render next to their buttons; NB4: every trigger has a card (no dead end).
 function noteHTML(t,lang){return t.note&&t.level!=='mapped'&&t.level!=='card'?'<span class="nf-gap" data-gap="'+esc(t.key)+'" title="'+esc(t.note[lang==='es'?'es':'en'])+'">'+esc(t.note[lang==='es'?'es':'en'])+'</span>':'';}
@@ -219,7 +220,7 @@ function protocolsScreenHTML(lang,r){const L=T(lang);return (r?protoButtons(r,la
   if(NC&&NC.CARDS[id]){const c=NC.CARDS[id];return '<div class="nf-protohdr"><b>'+esc(L.protoHdr)+'</b>: '+esc(protoName(id,lang))+' '+close+'<p class="nf-warn">'+esc(L.provCard)+'</p></div><div class="nf-protobody" lang="en" data-card="'+esc(id)+'"><h2>'+esc(c.title.en)+'</h2><p class="nf-warn"><b>'+esc(NC.PROV_EN)+'</b></p><div class="cardtext">'+c.html+'</div><h3>Sources</h3><ul>'+c.sources.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></div>';}
   const it=C&&C.items.find(x=>x.id===id);if(!it)return '';
   const card=it.kind==='diagram'&&it.card?C.items.find(x=>x.id===it.card):null;
-  const body=(it.kind==='diagram'?'<a href="'+esc(D.image(it))+'" target="_blank" rel="noopener"><img class="diag" src="'+esc(D.image(it))+'" alt="'+esc(D.title(it))+'"></a>':'')+'<div class="cardtext">'+D.html(it)+'</div>'+(card?'<div class="cardtext">'+D.html(card)+'</div>':'');
+  const body=(it.kind==='diagram'?'<a href="'+esc(D.image(it))+'" target="_blank" rel="noopener"><img class="diag" src="'+esc(D.image(it))+'" alt="'+esc(D.title(it))+'"></a>':'')+'<div class="cardtext">'+dhtml(it)+'</div>'+(card?'<div class="cardtext">'+dhtml(card)+'</div>':'');
   return '<div class="nf-protohdr"><b>'+esc(L.protoHdr)+'</b>: '+esc(protoName(id,lang))+' '+btn('protoclose','','1',L.protoBack)+'</div><div class="nf-protobody" lang="en"><h2>'+esc(D.title(it))+'</h2>'+body+'</div>';
  }
  function bannerHTML(r,lang){const L=T(lang);return '<span class="nf-acu">'+(r.locked?'<b>'+esc(L[r.urgency])+'</b> · <span class="nf-hit">'+esc(L.gateHit)+'</span>':'<b>'+esc(L.acuity)+': '+esc(L[r.urgency])+'</b>'+(r.disposition?' · '+esc(L[r.disposition]):''))+pulseChipHTML(r,lang)+'</span>'+(r.statusConflict?'<p>'+esc(L.conflict)+'</p>':'');}
@@ -230,10 +231,11 @@ function protocolsScreenHTML(lang,r){const L=T(lang);return (r?protoButtons(r,la
  // ---------- controller (browser) ----------
  const doc=root.document;if(!doc||!doc.getElementById||!doc.getElementById('nurse-app'))return;
  const $=id=>doc.getElementById(id);
+ const LANGS=Array.isArray(root.NURSE_UI_LANGS)&&root.NURSE_UI_LANGS.length?root.NURSE_UI_LANGS:['en']; // live: English only
  let s=null,r=null,screen='lang',prior=null,qnav=false,proto=null,remindOpen=false,deferOpen=null;
- function start(lang){qnav=false;proto=null;remindOpen=false;deferOpen=null;s=N.create(lang);s.where={};s.noFit={};screen='gate';const L=T(lang);
-  if(doc.documentElement)doc.documentElement.lang=lang;doc.title=L.title;$('nurse-title').textContent=L.title;$('nurse-test').textContent=L.test;$('nurse-hpi-label').textContent=L.hpi;$('nurse-footer').textContent=L.footer;$('nurse-prov').textContent=lang==='es'?STR.es.provisional:'';$('nurse-prov').hidden=lang!=='es';
-  $('nurse-lang').hidden=true;$('nurse-main').hidden=false;$('nurse-hpi').value='';render();}
+ function start(lang){if(!LANGS.includes(lang))lang='en';qnav=false;proto=null;remindOpen=false;deferOpen=null;s=N.create(lang);s.where={};s.noFit={};screen='gate';const L=T(lang);
+  if(doc.documentElement)doc.documentElement.lang=lang;doc.title=L.title;$('nurse-title').textContent=L.title;$('nurse-test').textContent=L.test;$('nurse-hpi-label').textContent=L.hpi;$('nurse-footer').textContent=L.footer;if($('nurse-suggest')&&root.AskLinks){$('nurse-suggest').textContent=root.AskLinks.SUGGEST_TEXT[lang==='es'?'es':'en'].link;$('nurse-suggest').href=root.AskLinks.suggestMailto(lang==='es'?'es':'en','');}$('nurse-prov').textContent=lang==='es'?STR.es.provisional:'';$('nurse-prov').hidden=lang!=='es';
+  if($('nurse-lang'))$('nurse-lang').hidden=true;$('nurse-main').hidden=false;$('nurse-hpi').value='';render();}
  function render(){r=N.evaluate(s,prior);prior=r.locked?r:{alerts:r.alerts,locked:false};
   const list=screens(s,r);if(!list.includes(screen)&&screen!=='protocols')screen='catch';
   $('nurse-banner').innerHTML=pinnedHTML(s,r,s.uiLang,qnav,remindOpen,deferOpen);$('nurse-banner').setAttribute('data-urgency',r.urgency);
@@ -289,5 +291,6 @@ function protocolsScreenHTML(lang,r){const L=T(lang);return (r?protoButtons(r,la
  }
  $('nurse-app').addEventListener('click',onClick);
  $('nurse-app').addEventListener('input',onInput);
- api.start=start;api.click=onClick;api.input=onInput;
+ api.start=start;api.click=onClick;api.input=onInput;api.LANGS=LANGS;
+ start('en'); // opens straight into English (no language picker)
 })(typeof self!=='undefined'?self:this);

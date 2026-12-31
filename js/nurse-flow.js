@@ -1,12 +1,12 @@
-/* Nurse complaint-tree flow (TEST build, staging only). Implements Doc verdict NF1-NF18
+/* Nurse complaint-tree flow (LIVE CANDIDATE, English-only UI). Implements Doc verdict NF1-NF18
  * (doc-nurse-flow-trees-verdict-2026-11-12.md). Decision support only; no diagnosis/orders.
  * Answers are stored as language-neutral item IDs (NF18). UI language never changes
  * acuity except the explicit Spanish-path downgrade locks required by NF17. */
 (function(root){
  'use strict';
  const node=typeof module!=='undefined'&&module.exports;
- const RF=node?require('./red-flags.js'):root.RedFlagChecklist;
- const E=node?require('./engine.js'):root.TriageEngine;
+ const RF=node?require('./nurse-red-flags.js'):root.RedFlagChecklist;
+ const E=node?require('./nurse-engine.js'):root.TriageEngine;
  const rank={routine:0,prompt:1,urgent:2,immediate:3};
  const max=(a,b)=>rank[a]>=rank[b]?a:b;
  const rf=Object.fromEntries(RF.items.map(q=>[q.id,q]));
@@ -135,7 +135,7 @@ function parseVitals(s){
   const headerTrees=headers.filter(h=>pos(a[h])).map(h=>h.slice(4));
   for(const t of headerTrees)TREES[t].items.filter(vis).forEach(i=>req.add(i));
   const activeTrees=[...baseTrees,...headerTrees];
-  // ---------- bypass (Michael 12:54 PM CT Nov 12; Doc review pending) ----------
+  // ---------- bypass (Nov 12) ----------
   // Any positive Act-now item, positive IMMEDIATE universal emergency, or immediate measured vital locks EMERGENT
   // (extends NF12 beyond the gate). The nurse can open the protocol and is not forced through more questions.
   const {bp:bp0,v:v0}=parseVitals(s);
@@ -295,7 +295,7 @@ const openList=r=>r.sections.filter(x=>!x.done).map(x=>SECTION_EN[x.id]+' ('+x.r
   const lang={en:'English',es:'Spanish',other:'Other'}[s.patientLanguage]||'not recorded';
   const interp=!r.interpreterNeeded?'not needed (English)':{professional:'professional interpreter',qualified_bilingual:'qualified bilingual clinician',family:'family/friend (not valid for IPV/SI screening)',none:'none'}[s.interpreter]||'NOT RECORDED';
   const parts=[
-   'S: OB nurse triage (TEST build, decision support only). Acuity '+r.urgency.toUpperCase()+'; disposition '+(r.disposition?r.disposition.replace(/_/g,' '):'HELD ('+r.holds.join(', ')+')')+'. Complaint: '+(r.activeTrees.map(t=>TREES[t].en).join(' + ')||'not selected')+'.',
+   'S: OB nurse triage (decision support only). Acuity '+r.urgency.toUpperCase()+'; disposition '+(r.disposition?r.disposition.replace(/_/g,' '):'HELD ('+r.holds.join(', ')+')')+'. Complaint: '+(r.activeTrees.map(t=>TREES[t].en).join(' + ')||'not selected')+'.',
    'B: Status '+stat+(r.statusConflict?' (CONFLICT with free text; all items shown)':'')+'. Patient language '+lang+'; interpreter '+interp+'. App path '+(s.uiLang==='es'?'Spanish (provisional)':'English')+'.',
    'A: '+vit+'. Positive: '+(posIds.map(id=>label(id)+(r.states[id]==='unsure'?' (Unsure)':'')).join('; ')||'none')+'. Alerts: '+(r.alerts.filter(x=>!x.task).map(x=>x.id).join(', ')||'none')+'.',
    'R: '+(r.urgency==='immediate'?'Immediate clinician/team response now; never wait for form completion.':r.urgency==='urgent'?RF.URGENT_DEFINITION.en:'Accountable clinician review required; all-No is not clearance.')+(r.followUp.length?' '+r.followUp.join('. ')+'.':'')+(r.tasks.length?' Open tasks: '+r.tasks.map(x=>x.id).join(', ')+'.':''),
