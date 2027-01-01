@@ -2173,7 +2173,6 @@ function showConfirmBlocked(box, parsed, extra) {
   const errs = (parsed && parsed.errors || []).slice();
   if (parsed && !parsed.room && !errs.some(e => /room/i.test(e))) errs.push("No room was found, so nothing was saved.");
   let msg = extra || errs.join(" ") || "This update cannot be saved yet.";
-  if (/Room 228 is not on/i.test(msg)) msg += " 2 North skips 228, 230, 232 and 242. Check the room number.";
   if (why) {
     why.hidden = false;
     why.textContent = "Not saved: " + msg;
@@ -2189,7 +2188,7 @@ function showConfirmBlocked(box, parsed, extra) {
 
 
 /* v91: 1-Tap Room Fix inside the Parsed Preview Card.
-   Whenever a dictation parse fails to resolve a valid room (or hits a skipped room like 228),
+   Whenever a dictation parse fails to resolve a valid room (or hits a skipped room like 230),
    show compact 1-tap room pills so tapping a room immediately assigns it and enables Confirm and save. */
 function assignRoomToParsed(parsed, roomKey, consultMeta) {
   if (!parsed || !roomKey) return parsed;

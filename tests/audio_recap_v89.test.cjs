@@ -168,11 +168,12 @@ test('Audio Recap trims leading and trailing silence with padding', () => {
 
 test('v89 cache bump and content.js untouched', () => {
   const sw = fs.readFileSync(path.join(SITE, 'sw.js'), 'utf8');
-  assert.match(sw, /v90-2026-12-31-confirm-save/);
+  assert.match(sw, /preview-v91\.1-2027-01-01-room-228/);
   for (const f of ['board.html', 'index.html']) {
     const h = fs.readFileSync(path.join(SITE, f), 'utf8');
-    assert.match(h, /js\/med-dictate\/audio-recap\.js\?v=90/);
-    assert.match(h, /js\/med-dictate\/core\.js\?v=90/);
+    const v = f === 'board.html' ? '91' : '90';
+    assert.match(h, new RegExp('js/med-dictate/audio-recap\\.js\\?v=' + v));
+    assert.match(h, new RegExp('js/med-dictate/core\\.js\\?v=' + v));
   }
-  assert.match(fs.readFileSync(path.join(SITE, 'board.html'), 'utf8'), /js\/ld-board\.js\?v=90/);
+  assert.match(fs.readFileSync(path.join(SITE, 'board.html'), 'utf8'), /js\/ld-board\.js\?v=911/);
 });

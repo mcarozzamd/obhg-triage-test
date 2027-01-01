@@ -43,7 +43,7 @@ const PREFIX = 'obhg-triage-';
 // Rapid Responder preview (31 Dec 2026): Live Emergency (Maternal ACLS/BLS, NRP, PPH/MTP, Shoulder Dystocia, Severe HTN/Eclampsia) + Simulation Drills.
 // v91 preview (1 Jan 2027): Tune My Voice 60-sec calibration trainer, Fast/Accurate on-device audio toggle, 1-Tap Room Fix, Shift-End SBAR Handoff.
 // Rapid Responder v2 preview (1 Jan 2027): 3 new sim drills (Cord Prolapse, Maternal Sepsis, AFE; 6 total / 72 steps) + 3-mode Web Audio clinical metronome.
-const CACHE = PREFIX + 'preview-v91-2027-01-01-calibration-rr2';
+const CACHE = PREFIX + 'preview-v91.1-2027-01-01-room-228';
 const ASSETS = [
   './',
   './index.html',

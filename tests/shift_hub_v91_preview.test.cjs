@@ -108,7 +108,7 @@ describe('v91 Feature 3A: 1-Tap Room Fix on failed room parse', () => {
       ok: false,
       room: '',
       initials: 'AB',
-      errors: ['Room 228 is not on this board\'s room list.'],
+      errors: ['Room 230 is not on this board\'s room list.'],
       tokens: ['Initials AB', 'Exam 3/100/-2', 'Epidural'],
       applied: { initials: 'AB', dilation: '3' }
     };
