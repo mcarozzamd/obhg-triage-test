@@ -12,8 +12,8 @@ test('v86: start page order is Shift Hub hero, Clinician, then the remaining sma
   for (const s of ['HPI triage, algorithms &amp; codes', 'All cards &amp; flows', 'Initials-only log', 'Live rooms, consults, dictation &amp; guidelines', 'Teaching &amp; pearls', 'Calendars &amp; links']) assert.ok(idx.includes('<span class="st-short">' + s + '</span>'), s);
   assert.ok(idx.includes('One-line HPI triage, algorithms and suggested codes'), 'full desktop subtitles kept');
 });
-test('v73: service worker cache is rapid-responder-v87-preview-2026-12-31', () => {
-  assert.match(rd('sw.js'), /const CACHE = PREFIX \+ 'rapid-responder-v87-preview-2026-12-31';/);
+test('v73: service worker cache is rapid-responder-v87-preview-2026-12-31-2', () => {
+  assert.match(rd('sw.js'), /const CACHE = PREFIX \+ 'rapid-responder-v87-preview-2026-12-31-2';/);
 });
 test('v73: clinical content untouched (js/content.js pinned to the approved v71 blob)', () => {
   const { execFileSync } = require('node:child_process');
@@ -44,8 +44,9 @@ test('v73: on a 390x844 phone all 7 start sections are visible and Clinician Hub
       console.log(`v73 ${tag}: Clinician Hub bottom ${Math.round(hub)}px; Super Coder bottom ${Math.round(m.coderBottom)}px; page height ${m.scrollH}px`);
       assert.ok(hub <= 720, tag + ' Hub bottom ' + hub + ' ≤ 720');
       // Rapid Responder preview adds one tile beside Clinician, so lower rows sit one row further down; Super Coder and Nurse mode must still be on screen.
-      assert.ok(m.coderBottom <= 844, tag + ' Super Coder bottom ' + m.coderBottom + ' ≤ 844');
+      assert.ok(m.coderBottom <= 760, tag + ' Super Coder bottom ' + m.coderBottom + ' ≤ 844');
       assert.ok(nurseTop <= 844, tag + ' Nurse mode link top ' + nurseTop + ' on screen');
+      assert.ok(m.scrollH <= 844, tag + ' no vertical scrolling');
       assert.ok(!m.overflowX, tag + ' no horizontal overflow');
       assert.ok(m.badge, tag + ' LAST USED badge shown');
       assert.equal(m.hubName, q ? 'OBHG Hub' : 'Clinician Hub');
@@ -54,6 +55,11 @@ test('v73: on a 390x844 phone all 7 start sections are visible and Clinician Hub
       assert.ok(byId['start-board'].w > 330, 'Shift Hub hero full width');
       for (const id of ['start-clinician', 'start-notes', 'start-browse', 'start-log', 'start-resident', 'start-hub']) assert.ok(byId[id].w < 200, id + ' smaller tile');
       for (const [a, b] of [['start-clinician', 'start-rapid-responder'], ['start-notes', 'start-browse'], ['start-log', 'start-resident']]) assert.equal(Math.round(byId[a].top), Math.round(byId[b].top));
+      const lastRow = await p.evaluate(() => { const r = id => { const e = document.getElementById(id).getBoundingClientRect(); return { top: e.top, bottom: e.bottom, left: e.left, right: e.right, width: e.width, height: e.height }; }; return { hub: r('start-hub'), coder: r('start-coder'), log: r('start-log') }; });
+      assert.equal(Math.round(lastRow.hub.top), Math.round(lastRow.coder.top), tag + ' Super Coder beside Clinician Hub');
+      assert.ok(lastRow.coder.left >= lastRow.hub.right, tag + ' Super Coder to the right of Clinician Hub');
+      assert.ok(Math.abs(lastRow.hub.width - lastRow.coder.width) <= 1 && Math.abs(lastRow.hub.height - lastRow.coder.height) <= 1, tag + ' Row 4 tiles equal');
+      assert.ok(lastRow.hub.top >= lastRow.log.bottom, tag + ' last row below Patient log');
       await ctx.close();
     }
   } finally { await b.close(); srv.close(); }

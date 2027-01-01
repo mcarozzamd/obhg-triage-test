@@ -41,7 +41,7 @@ const PREFIX = 'obhg-triage-';
 // v86 (31 Dec 2026): sole Shift Hub hero and responsive iPad/desktop layout.
 // v87 (31 Dec 2026): dictation self-learning, term sharing, Hospital / Site Pack QR share; off-floor consult units add 3S, 5S, 6S and remove 4N.
 // Rapid Responder preview (31 Dec 2026): Live Emergency (Maternal ACLS/BLS, NRP, PPH/MTP, Shoulder Dystocia, Severe HTN/Eclampsia) + Simulation Drills.
-const CACHE = PREFIX + 'rapid-responder-v87-preview-2026-12-31';
+const CACHE = PREFIX + 'rapid-responder-v87-preview-2026-12-31-2';
 const ASSETS = [
   './',
   './index.html',

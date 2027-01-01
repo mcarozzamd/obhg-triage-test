@@ -19,9 +19,19 @@ button{cursor:pointer}
 .rr-mode[aria-selected="true"]{background:#fff;color:var(--rr-red-dark)}
 main{padding:14px;max-width:1180px;margin:0 auto}
 .rr-load{color:var(--rr-muted)}
-.rr-tracks{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-bottom:14px}
+.rr-tracks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:1fr;gap:8px;margin-bottom:14px}
 .rr-track{min-height:72px;border:2px solid #5a2a2e;border-radius:14px;background:#241619;color:#fff;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;padding:10px 12px;text-align:left}
 .rr-track-name{font-weight:800;font-size:16px;line-height:1.2}
+.rr-track{grid-column:auto;min-width:0}
+.rr-pathway-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}
+.rr-pathway-tab{min-height:52px;border-radius:12px;border:2px solid #4b6076;background:var(--rr-card);color:#fff;font-weight:800;padding:8px}
+.rr-pathway-tab[aria-selected="true"]{background:#0f3b66;border-color:#6fb1f0}
+.rr-adult-causes{list-style:none;padding:0}
+.rr-adult-causes li{border-bottom:1px solid #2a3a4a}
+.rr-adult-causes label{display:flex;align-items:center;gap:10px;min-height:48px;padding:5px 0;cursor:pointer}
+.rr-adult-causes input{width:24px;height:24px;flex:none}
+.rr-adult-scope{border-left-color:#6fb1f0}
+.rr-adult-scope p{margin:6px 0 8px}
 .rr-track-sub{font-size:12px;color:#f0b9bc}
 .rr-track[aria-pressed="true"]{background:var(--rr-red);border-color:#ff6b72;box-shadow:0 0 0 3px rgba(255,77,87,.35)}
 .rr-panel-title{font-size:22px;margin:4px 0 12px}
@@ -217,7 +227,6 @@ main{padding:14px;max-width:1180px;margin:0 auto}
 .rr-debrief .rr-disclaimer{background:#f6f8fa;color:#33404c}
 
 @media (max-width: 900px){
-  .rr-tracks{grid-template-columns:repeat(3,minmax(0,1fr))}
   .rr-weight-cards{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 @media (max-width: 640px){
@@ -230,7 +239,6 @@ main{padding:14px;max-width:1180px;margin:0 auto}
   .rr-brand-mark{width:34px;height:34px;font-size:22px}
   .rr-preview-pill{display:none}
   .rr-tracks{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .rr-tracks .rr-track:last-child{grid-column:1 / -1}
   .rr-timer-row{grid-template-columns:1fr}
   .rr-timer-value{font-size:72px}
   .rr-actions{grid-template-columns:repeat(2,minmax(0,1fr))}

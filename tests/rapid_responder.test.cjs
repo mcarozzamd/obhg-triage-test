@@ -174,11 +174,108 @@ test('page wiring: Rapid Responder entries, precache, offline navigation, conten
   assert.match(page, /<title>Rapid Responder<\/title>/);
   assert.match(page, /← Back to Shift Hub|id="rrBack"/);
   assert.match(rd('js/rapid-responder.js'), /← Back to Shift Hub/);
-  assert.match(sw, /const CACHE = PREFIX \+ 'rapid-responder-v87-preview-2026-12-31';/);
+  assert.match(sw, /const CACHE = PREFIX \+ 'rapid-responder-v87-preview-2026-12-31-2';/);
   for (const a of ['./rapid-responder.html', './css/rapid-responder.css', './js/rapid-responder.js', './data/code-resus-clinical-spec.json', './data/sim-drills-clinical-spec.json']) assert.ok(sw.includes("'" + a + "'"), a);
   assert.ok(sw.includes("'./rapid-responder.html' ? './rapid-responder.html'") || sw.includes("path.endsWith('/rapid-responder.html') ? './rapid-responder.html'"));
   for (const f of ['rapid-responder.html', 'js/rapid-responder.js', 'css/rapid-responder.css', 'index.html', 'board.html']) assert.doesNotMatch(rd(f), /Code Perfect/, f);
   for (const f of ['rapid-responder.html', 'js/rapid-responder.js']) assert.doesNotMatch(rd(f), /https?:\/\/(?!www\.w3\.org)/, f + ' external URL');
   const { execFileSync } = require('node:child_process');
   assert.equal(execFileSync('git', ['hash-object', 'js/content.js'], { cwd: root, encoding: 'utf8' }).trim(), 'a64ad822b3f12151335e6a7277f140a8b73ea614');
+});
+
+async function openRapidPage() {
+  const { JSDOM } = require('jsdom');
+  const html = rd('rapid-responder.html').replace(/<script[^>]*src="[^"]*"[^>]*><\/script>/g, '');
+  const dom = new JSDOM(html, { url: 'https://example.test/rapid-responder.html', runScripts: 'outside-only', pretendToBeVisual: true });
+  const w = dom.window, intervals = [];
+  w.setInterval = () => { intervals.push(1); return intervals.length; };
+  w.scrollTo = () => {};
+  w.fetch = async f => ({ json: async () => JSON.parse(rd(f)) });
+  w.eval(rd('js/rapid-responder.js'));
+  for (let i = 0; i < 50 && !w.document.querySelector('[data-track]'); i++) await new Promise(r => setTimeout(r, 10));
+  return dom;
+}
+
+test('Live Emergency launcher: six buttons in the exact 2-column, 3-row order', async () => {
+  const dom = await openRapidPage();
+  try {
+    const buttons = [...dom.window.document.querySelectorAll('#trackPicker [data-track]')];
+    assert.deepEqual(buttons.map(b => [b.dataset.track, b.querySelector('.rr-track-name').textContent]), [
+      ['acls', 'Maternal ACLS / BLS'], ['adult_acls', 'Adult / GYN ACLS / BLS'],
+      ['nrp', 'NRP'], ['pph', 'PPH / MTP'],
+      ['htn', 'Severe HTN / Eclampsia'], ['sd', 'Shoulder Dystocia']
+    ]);
+    const css = rd('css/rapid-responder.css');
+    const grids = [...css.matchAll(/\.rr-tracks\s*\{([^}]*)\}/g)].map(m => m[1]).filter(x => x.includes('grid-template-columns'));
+    assert.ok(grids.length >= 1);
+    for (const g of grids) assert.match(g, /grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
+    assert.doesNotMatch(css, /\.rr-track:last-child/);
+  } finally { dom.window.close(); }
+});
+
+test('adult_acls: non-pregnant timers, shockable and non-shockable pathways, and switch to Maternal ACLS', async () => {
+  const a = CODE.adult_acls;
+  assert.equal(a.id, 'adult_acls');
+  assert.equal(a.timers.cprRhythmCheckCycleSec, 120);
+  const dom = await openRapidPage();
+  try {
+    const d = dom.window.document;
+    d.querySelector('[data-track="adult_acls"]').click();
+    const panel = d.querySelector('[data-panel="adult_acls"]');
+    assert.ok(panel);
+    assert.equal(panel.querySelector('h2').textContent, a.title);
+    assert.ok(d.getElementById('elapsedTimer') && d.getElementById('cycleTimer') && d.getElementById('resetCycleBtn'));
+    assert.equal(d.getElementById('pmcdBox'), null);
+    assert.equal(d.getElementById('pmcdIncision'), null);
+    assert.equal(panel.querySelector('.rr-adult-scope').textContent.includes(a.gynPerioperativePearls[2]), true);
+    for (const k of ['shockable_vf_pvt', 'non_shockable_pea_asystole']) {
+      const p = a.pathways[k];
+      d.querySelector('[data-pathway="' + p.id + '"]').click();
+      assert.equal(d.querySelector('[data-pathway="' + p.id + '"]').getAttribute('aria-selected'), 'true');
+      assert.equal(d.querySelector('[data-pathway="' + p.id + '"]').textContent, p.label);
+      const steps = [...d.querySelectorAll('#adultPathwayPanel li')].map(li => li.textContent);
+      assert.deepEqual(steps, p.steps.map((s, i) => (i + 1) + '. ' + s));
+      d.querySelector('#adultPathwayPanel input').click();
+    }
+    d.querySelector('[data-pathway="shockable_vf_pvt"]').click();
+    assert.equal(d.querySelector('#adultPathwayPanel input').checked, true);
+    d.querySelector('[data-switch-track="acls"]').click();
+    assert.ok(d.querySelector('[data-panel="acls"]'));
+  } finally { dom.window.close(); }
+});
+
+test("adult_acls: six action buttons log to the shared event log; 5 H's & 5 T's, ROSC targets, pearls and live cards", async () => {
+  const a = CODE.adult_acls;
+  assert.deepEqual(a.actionButtons.map(x => x.id), ['shock_defib', 'epinephrine', 'amiodarone', 'lidocaine', 'advanced_airway', 'rosc']);
+  assert.deepEqual(a.liveCardIds, ['FORMULARY', 'SYS-01', 'SYS-04']);
+  const dom = await openRapidPage();
+  try {
+    const d = dom.window.document, w = dom.window;
+    d.querySelector('[data-track="adult_acls"]').click();
+    const buttons = [...d.querySelectorAll('[data-adult-action]')];
+    assert.deepEqual(buttons.map(b => b.querySelector('.rr-action-label').textContent), a.actionButtons.map(x => x.label));
+    buttons.forEach(b => b.click());
+    let events = JSON.parse(w.localStorage.getItem('rapidResponder.live.v1')).events;
+    assert.deepEqual(events.map(e => e.label), a.actionButtons.map(x => x.label + ' — ' + x.dose));
+    assert.ok(events.every(e => e.track === 'adult_acls' && /^\d{2}:\d{2}:\d{2}$/.test(e.clock)));
+    assert.equal(d.querySelectorAll('#eventLog li').length, 6);
+    d.getElementById('resetCycleBtn').click();
+    assert.equal(d.querySelectorAll('#eventLog li').length, 7);
+    const ht = d.getElementById('adultHT');
+    assert.equal(ht.tagName, 'DETAILS');
+    assert.equal(ht.querySelectorAll('[data-cause^="adult-h"]').length, 5);
+    assert.equal(ht.querySelectorAll('[data-cause^="adult-t"]').length, 5);
+    for (const c of [...a.reversibleCauses.hs, ...a.reversibleCauses.ts]) {
+      assert.ok(ht.textContent.includes(c.name), c.name);
+      assert.ok(ht.textContent.includes(c.action), c.name);
+    }
+    const first = ht.querySelector('input'); first.click();
+    assert.equal(JSON.parse(w.localStorage.getItem('rapidResponder.live.v1')).causes['adult-h0'], true);
+    assert.deepEqual([...d.querySelectorAll('#adultRosc dd')].map(x => x.textContent), Object.values(a.roscPostArrestTargets));
+    assert.deepEqual([...d.querySelectorAll('#adultGyn li')].map(x => x.textContent), a.gynPerioperativePearls);
+    const links = [...d.querySelectorAll('[data-panel="adult_acls"] .rr-card-link')].map(x => x.getAttribute('href'));
+    assert.deepEqual(links, a.liveCardIds.map(id => 'index.html?from=rapid-responder#card=' + id));
+    d.querySelector('[data-track="acls"]').click();
+    assert.equal(d.querySelectorAll('#eventLog li').length, 7, 'shared log kept when switching tracks');
+  } finally { dom.window.close(); }
 });

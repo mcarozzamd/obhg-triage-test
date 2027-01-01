@@ -174,10 +174,11 @@
   // ---------- live state
   const TRACKS = [
     { id: 'acls', short: 'Maternal ACLS / BLS', sub: 'Pregnancy-Modified' },
+    { id: 'adult_acls', short: 'Adult / GYN ACLS / BLS', sub: 'Non-Pregnant' },
     { id: 'nrp', short: 'NRP', sub: 'Neonatal · 9th Ed' },
     { id: 'pph', short: 'PPH / MTP', sub: 'PP-01' },
-    { id: 'sd', short: 'Shoulder Dystocia', sub: 'LND-06' },
-    { id: 'htn', short: 'Severe HTN / Eclampsia', sub: 'ANT-04 · ANT-11' }
+    { id: 'htn', short: 'Severe HTN / Eclampsia', sub: 'ANT-04 · ANT-11' },
+    { id: 'sd', short: 'Shoulder Dystocia', sub: 'LND-06' }
   ];
   function freshLive() {
     return { track: null, running: false, accum: 0, startedAt: null, cycleStart: 0, events: [], seq: 1,
@@ -251,6 +252,42 @@
         '<p class="rr-muted">' + m.guidelines.map(esc).join(' · ') + '</p>' +
       '</details>' +
       cardLinks(m.liveCardIds) +
+    '</div>';
+  }
+
+  function humanKey(k) { const s = k.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z])([A-Z][a-z])/g, '$1 $2'); return s.charAt(0).toUpperCase() + s.slice(1); }
+  function renderAdult() {
+    const a = CODE.adult_acls;
+    const pathways = Object.keys(a.pathways).map(k => a.pathways[k]);
+    const active = pathways.find(p => p.id === L.adultPathway) || pathways[0];
+    const pathChecks = (L.adultPaths || {})[active.id] || {};
+    const val = v => Array.isArray(v) ? v.join('; ') : v;
+    const causes = (arr, prefix, letter) => '<ul class="rr-list rr-adult-causes">' + arr.map((c, i) => {
+      const key = prefix + i;
+      return '<li><label><input type="checkbox" data-cause="' + key + '"' + (L.causes[key] ? ' checked' : '') + '><span class="rr-letter">' + letter + '</span><span><b>' + esc(c.name) + '</b>: ' + esc(c.action) + '</span></label></li>';
+    }).join('') + '</ul>';
+    const meds = Object.keys(a.aclsMedicationsAndDefibrillation).map(k => {
+      const m = a.aclsMedicationsAndDefibrillation[k];
+      return '<div class="rr-dose"><b>' + esc(humanKey(k)) + '</b>' + Object.keys(m).map(f => '<small><b>' + esc(humanKey(f)) + ':</b> ' + esc(val(m[f])) + '</small>').join('') + '</div>';
+    }).join('');
+    const switchBtn = '<button type="button" class="rr-btn rr-btn-light" data-switch-track="acls">Switch to Maternal ACLS / BLS (≥20 wk)</button>';
+    return '<div class="rr-panel" data-panel="adult_acls">' +
+      '<h2 class="rr-panel-title">' + esc(a.title) + '</h2>' +
+      '<div class="rr-timer-row">' + bigTimer('Elapsed', 'elapsedTimer') +
+        '<div class="rr-countdowns"><div class="rr-count" id="cycleBox"><div class="rr-count-label">CPR / Rhythm Check cycle</div><div class="rr-count-value" id="cycleTimer">02:00</div><div class="rr-count-note">' + esc(a.timers.cprRhythmCheckLabel) + '</div><button type="button" class="rr-btn rr-btn-light" id="resetCycleBtn">Reset 2:00 Cycle</button></div>' +
+        '<p class="rr-callout">' + esc(a.timers.epinephrineIntervalLabel) + '</p></div>' +
+      '</div>' +
+      '<div class="rr-callout rr-adult-scope"><b>Non-Pregnant</b> — ' + esc(a.scope) + '<p>' + esc(a.gynPerioperativePearls[2]) + '</p>' + switchBtn + '</div>' +
+      '<div class="rr-actions">' + a.actionButtons.map(x => '<button type="button" class="rr-action' + (x.id === 'rosc' ? ' good' : '') + '" data-adult-action="' + esc(x.id) + '" data-log="' + esc(x.label + ' — ' + x.dose) + '"><span class="rr-action-label">' + esc(x.label) + '</span><span class="rr-action-sub">' + esc(x.dose) + '</span><span class="rr-action-sub">' + esc(x.cadence) + '</span><span class="rr-action-sub">' + esc(x.note) + '</span></button>').join('') + '</div>' +
+      '<section class="rr-block" id="adultPathway"><h3>Rhythm pathway</h3><div class="rr-pathway-tabs" role="tablist" aria-label="Adult rhythm pathway">' + pathways.map(p => '<button type="button" role="tab" class="rr-pathway-tab" data-pathway="' + esc(p.id) + '" aria-selected="' + (p.id === active.id) + '" aria-controls="adultPathwayPanel">' + esc(p.label) + '</button>').join('') + '</div>' +
+        '<div id="adultPathwayPanel" role="tabpanel"><ol class="rr-list rr-adult-causes">' + active.steps.map((s, i) => '<li><label><input type="checkbox" data-pathway-step="' + i + '"' + (pathChecks[i] ? ' checked' : '') + '><span><b>' + (i + 1) + '.</b> ' + esc(s) + '</span></label></li>').join('') + '</ol></div></section>' +
+      '<details class="rr-drawer" id="adultHT"><summary>5 H&apos;s &amp; 5 T&apos;s — ' + esc(a.reversibleCauses.label) + '</summary><h3>5 H&apos;s</h3>' + causes(a.reversibleCauses.hs, 'adult-h', 'H') + '<h3>5 T&apos;s</h3>' + causes(a.reversibleCauses.ts, 'adult-t', 'T') + '</details>' +
+      '<details class="rr-drawer" id="adultRosc"><summary>ROSC Post-Arrest Targets</summary><dl class="rr-kvs">' + Object.keys(a.roscPostArrestTargets).map(k => kv(humanKey(k), a.roscPostArrestTargets[k])).join('') + '</dl></details>' +
+      '<details class="rr-drawer" id="adultGyn"><summary>GYN perioperative pearls</summary><ul class="rr-list">' + a.gynPerioperativePearls.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' + switchBtn + '</details>' +
+      '<details class="rr-drawer"><summary>BLS / CPR, dose &amp; airway reference</summary><dl class="rr-kvs">' + Object.keys(a.blsCpr).map(k => kv(humanKey(k), a.blsCpr[k])).join('') + '</dl>' +
+        '<div class="rr-dose-grid">' + meds + '</div><h3>Advanced airway</h3><dl class="rr-kvs">' + Object.keys(a.advancedAirway).map(k => kv(humanKey(k), val(a.advancedAirway[k]))).join('') + '</dl>' +
+        '<h3>Code team roles</h3><ul class="rr-list">' + a.codeTeamRoles.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul><p class="rr-muted">' + a.guidelines.map(esc).join(' · ') + '</p></details>' +
+      cardLinks(a.liveCardIds) +
     '</div>';
   }
 
@@ -406,7 +443,7 @@
     const panel = $('trackPanel');
     renderTrackPicker();
     if (!L.track) { panel.hidden = true; panel.innerHTML = ''; $('eventLogSection').hidden = true; return; }
-    const fn = { acls: renderAcls, nrp: renderNrp, pph: renderPph, sd: renderSd, htn: renderHtn }[L.track];
+    const fn = { acls: renderAcls, adult_acls: renderAdult, nrp: renderNrp, pph: renderPph, sd: renderSd, htn: renderHtn }[L.track];
     panel.innerHTML = fn();
     panel.hidden = false;
     $('eventLogSection').hidden = false;
@@ -449,6 +486,10 @@
       const c = $('cycleTimer');
       if (c) { const rem = cycleRemaining(e, L.cycleStart, CODE.maternalAcls.timers.cprCycleSec); c.textContent = fmtMMSS(Math.ceil(rem)); $('cycleBox').classList.toggle('amber', rem <= 15); }
     }
+    if (L.track === 'adult_acls' && CODE) {
+      const c = $('cycleTimer');
+      if (c) { const rem = cycleRemaining(e, L.cycleStart, CODE.adult_acls.timers.cprRhythmCheckCycleSec); c.textContent = fmtMMSS(Math.ceil(rem)); $('cycleBox').classList.toggle('amber', rem <= 15); }
+    }
     if (L.track === 'nrp' && CODE) {
       renderSpo2();
       const panel = document.querySelector('.rr-panel[data-panel="nrp"] .rr-big-timer');
@@ -480,6 +521,14 @@
     $('trackPicker').addEventListener('click', ev => { const b = ev.target.closest('[data-track]'); if (b) selectTrack(b.dataset.track); });
     $('trackPanel').addEventListener('click', ev => {
       const t = ev.target.closest('button'); if (!t) return;
+      if (t.dataset.switchTrack) { selectTrack(t.dataset.switchTrack); window.scrollTo(0, 0); return; }
+      if (t.dataset.pathway) {
+        L.adultPathway = t.dataset.pathway; saveLive();
+        const open = Array.from($('trackPanel').querySelectorAll('details')).map(d => d.open);
+        renderTrack();
+        $('trackPanel').querySelectorAll('details').forEach((d, i) => { d.open = !!open[i]; });
+        return;
+      }
       if (t.id === 'timerToggle') {
         if (L.running) { L.accum = elapsed(); L.running = false; L.startedAt = null; }
         else { L.running = true; L.startedAt = Date.now(); }
@@ -513,6 +562,12 @@
       const c = ev.target;
       if (c.dataset && c.dataset.doc != null) { L.docs[c.dataset.doc] = c.checked; saveLive(); if (c.checked) logEvent('Documented: ' + CODE.obBedsideCrises.shoulderDystocia.documentationChecklist[Number(c.dataset.doc)]); }
       if (c.dataset && c.dataset.cause) { L.causes[c.dataset.cause] = c.checked; saveLive(); }
+      if (c.dataset && c.dataset.pathwayStep != null) {
+        const a = CODE.adult_acls, pathways = Object.keys(a.pathways).map(k => a.pathways[k]);
+        const p = pathways.find(x => x.id === L.adultPathway) || pathways[0];
+        L.adultPaths = L.adultPaths || {}; L.adultPaths[p.id] = L.adultPaths[p.id] || {};
+        L.adultPaths[p.id][c.dataset.pathwayStep] = c.checked; saveLive();
+      }
     });
     $('eventLog').addEventListener('click', ev => {
       const b = ev.target.closest('button'); if (!b) return;
