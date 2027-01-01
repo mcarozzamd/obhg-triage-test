@@ -223,6 +223,7 @@ let state = emptyState();
 let view = params.get("view") || "occupied";
 let addRoomKey = ""; /* v67: empty room picked with "+ Add patient" (shown open in the Occupied view until filled) */
 let expandAll = params.get("expand") === "1";
+let boardTeach = null;
 let pendingParse = null;
 let searchQ = "";
 let activeUnit = (function () {
@@ -1470,7 +1471,7 @@ function renderCheckout(now) {
     const loc = p.room ? ("Rm " + roomLabel(p.room, true)) : "No room";
     return `<article class="checkout-item">
       <h3>${esc(loc)} · ${esc(p.initials || "—")} · ${esc(p.mode || "")}</h3>
-      <div class="sub" style="color:var(--muted);font-size:13px;margin-bottom:6px">${esc([p.gp, p.ga, provLabel(p), p.indication].filter(Boolean).join(" · "))}</div>
+      <div class="sub">${esc([p.gp, p.ga, provLabel(p), p.indication].filter(Boolean).join(" · "))}</div>
       <ul>${gaps.map(g => `<li><span class="tag ${esc(g.kind)}">${esc(g.kind)}</span> — ${esc(g.text)}</li>`).join("")}</ul>
     </article>`;
   }).join("") + `</div>`;
@@ -2047,6 +2048,12 @@ function overwriteNotes(parsed, ex) {
   return out;
 }
 function showPreview(parsed) {
+  try {
+    if (boardTeach && parsed && parsed._mdResult && !(parsed.undoneIds || []).length) {
+      const inp = document.getElementById("dictation");
+      if (inp && inp.value.trim() === String(parsed.raw || "").trim()) boardTeach.snapshot(inp.value);
+    }
+  } catch (e) {}
   const box = document.getElementById("preview");
   pendingParse = parsed;
   box.hidden = false;
@@ -2087,8 +2094,14 @@ function showPreview(parsed) {
       const uid = btn.getAttribute("data-undo-id");
       const nextUndone = new Set(parsed.undoneIds || []);
       if (uid) nextUndone.add(uid);
+      const undoneFix = (parsed.corrections || []).find(f => f.id === uid);
+      if (undoneFix && self.MedDictateUIKit) self.MedDictateUIKit.noteUndo(undoneFix.heard, undoneFix.as);
       showPreview(parseDictation(parsed.raw, nextUndone));
     };
+  });
+  if (self.MedDictateUIKit) self.MedDictateUIKit.decorateUndoChips(box, "data-undo-id", id => {
+    const f = (parsed.corrections || []).find(x => x.id === id);
+    return f ? { from: f.heard, to: f.as } : null;
   });
   document.getElementById("parseCancel").onclick = () => { pendingParse = null; box.hidden = true; };
   const c = document.getElementById("parseConfirm");
@@ -3336,6 +3349,11 @@ async function init() {
   const addPtCancel = document.getElementById("addPtCancel");
   if (addPtCancel) addPtCancel.onclick = () => document.getElementById("addPtMask").classList.remove("show");
   document.getElementById("parseBtn").onclick = () => showPreview(parseDictation(document.getElementById("dictation").value));
+  const sitePackBtn = document.getElementById("sitePackBtn");
+  if (sitePackBtn) sitePackBtn.onclick = () => { if (self.MedDictateSitePack) self.MedDictateSitePack.open(); };
+  if (self.MedDictateUIKit && self.MedDictateUIKit.createEditWatcher) {
+    boardTeach = self.MedDictateUIKit.createEditWatcher(document.getElementById("dictation"), document.querySelector(".dictate .md-tools-row") || document.getElementById("dictation"));
+  }
   const audioBtn = document.getElementById("audioRecapBtn");
   if (audioBtn) audioBtn.onclick = () => {
     if (self.MedDictateAudio && self.MedDictateAudio.open) {

@@ -1,4 +1,4 @@
-/* tests/clocks.test.cjs — Tap-to-edit running clocks + Quick Clinical Clocks + Custom Quick Clock (test preview). */
+/* tests/clocks.test.cjs — Tap-to-edit running clocks + Quick Clinical Clocks + Custom Quick Clock (v85 production). */
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -165,5 +165,5 @@ test('UI wiring: edit sheet has Start/Due time inputs, nudge chips, Save / Done 
   assert.match(src, /Custom Quick Clock/);
   assert.match(src, /id="clkCustH"/);
   const sw = fs.readFileSync(path.join(SITE, 'sw.js'), 'utf8');
-  assert.match(sw, /clocks-v84-preview-2026-12-31/);
+  assert.match(sw, /dictate2-v86-preview-2026-12-31/);
 });

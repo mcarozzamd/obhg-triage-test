@@ -37,8 +37,9 @@ const PREFIX = 'obhg-triage-';
 // v77 (24 Dec 2026): Clinical Clocks (js/clocks.js, css/clocks.css) on Cards and Unit board: preset timer packs with chaining, card Start Clock pills, header pill, Unit board Next Up bar and room badges; JADA 6 h removal timer; OBED / Triage timers; L&D triage rooms Tr 1 / Tr 2. Local storage only, initials + room.
 // v78 (24 Dec 2026): on-device Epic OCR for Scan / Import Board (printed Epic sheet + Epic Haiku screenshot; self-hosted Tesseract.js in assets/ocr, loaded only when a photo is scanned; no uploads). 2 South room 266 added.
 // v79 (28 Dec 2026): Nurses Patient Education library with 35 Drive-hosted handouts. No clinical content changed.
-// 31 Dec 2026 (test preview): tap-to-edit running clocks (Edit Clock mini-sheet: Start / Due time pickers, nudge chips, Save / Done, Clear), Quick Clinical Clocks presets, Custom Quick Clock, clock badges on ED / Off-Floor Consult cards, active clocks in the handoff. No clinical content changed; js/content.js untouched.
-const CACHE = PREFIX + 'clocks-v84-preview-2026-12-31';
+// v85 (31 Dec 2026): Shift Hub hero, offline med-dictate, Audio Recap Beta, ED / Off-Floor Consults, guideline chips, tap-to-edit running clocks (Edit Clock mini-sheet: Start / Due time pickers, nudge chips, Save / Done, Clear), Quick Clinical Clocks presets, Custom Quick Clock, clock badges on ED / Off-Floor Consult cards, active clocks in the handoff. No clinical content changed; js/content.js untouched.
+// v86 (31 Dec 2026): sole Shift Hub hero and responsive iPad/desktop layout.
+const CACHE = PREFIX + 'dictate2-v86-preview-2026-12-31';
 const ASSETS = [
   './',
   './index.html',
@@ -69,10 +70,13 @@ const ASSETS = [
   './js/fill-empty.js',
   './js/ld-board-sites.js',
   './css/med-dictate.css',
+  './css/responsive-v86.css',
   './js/med-dictate/core.js',
   './js/med-dictate/lexicon-obgyn.js',
   './js/med-dictate/site-csm.js',
   './js/med-dictate/personal-dict.js',
+  './js/med-dictate/qr-svg.js',
+  './js/med-dictate/site-pack.js',
   './js/med-dictate/audio-recap.js',
   './js/ld-board.js',
   './js/handoff.js',

@@ -1,4 +1,4 @@
-/* Local + Live Playwright verification for OB OnCall Shift Hub & med-dictate preview. */
+/* Local + Live Playwright verification for OB OnCall Shift Hub & med-dictate. */
 'use strict';
 const assert = require('node:assert/strict');
 const http = require('node:http');
