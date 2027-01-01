@@ -45,7 +45,9 @@ const PREFIX = 'obhg-triage-';
 // Rapid Responder v2 preview (1 Jan 2027): 3 new sim drills (Cord Prolapse, Maternal Sepsis, AFE; 6 total / 72 steps) + 3-mode Web Audio clinical metronome.
 // v92 preview (1 Jan 2027): Browse guidelines clinical search (synonyms, typos, ranked Cards + Flow Diagrams) + Shift Hub Card | Flow chip choice.
 // v92.1 preview (1 Jan 2027): Shift Hub redraws guideline chips once all scripts load, so they show right after ← Back to Shift Hub or a reload.
-const CACHE = PREFIX + 'obhg-triage-preview-v92.1-2027-01-01-search-flow';
+// v93 preview (1 Jan 2027): synced Q1 2027 clinical audit fixes from live (81 items, SYS-03 card, all lastReviewed Jan 2027).
+// v93.1 preview (1 Jan 2027): synced Group 1 clinical parity/safety fixes from live.
+const CACHE = PREFIX + 'obhg-triage-preview-v93.1-2027-01-01-parity-fixes';
 const ASSETS = [
   './',
   './index.html',
