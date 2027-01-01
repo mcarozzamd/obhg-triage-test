@@ -666,9 +666,28 @@ function parseDictation(text, undoneIds) {
   s = dictSpokenNumbers(s, fixes);
   for (const [re, to] of DICT_UNIT_WORDS) s = s.replace(re, to);
   s = s.replace(/^(?:in\s+)?(?:room|rm)\.?\s*(?=\S)/i, "");
+  // Off-floor floors spoken as "3 south", "three south", "3S", etc.
+  s = s.replace(/^(?:(three|four|five|six)\s+([ns]|north|south)|([3-6])\s*(north|south|n|s))\s+(?:(?:room|rm)\s+)?(?=\d)/i, (m, word, wd, digit, dd) => {
+    const n = digit || { three: "3", four: "4", five: "5", six: "6" }[word.toLowerCase()];
+    return n + (dd || wd)[0].toUpperCase() + " ";
+  });
   const offM = s.match(/^(ED|ER|ICU|PCU|PACU|OR|NICU|CCU|MICU|SICU|Med-Surg|MedSurg|[3-6][NS])\s*[-#]?\s*([0-9]{1,4}[A-Za-z]?)\b/i);
   let roomM = null;
-  if (offM) {
+  let customConsultSite = false;
+  try { customConsultSite = !!(typeof self !== "undefined" && self.MedDictateSitePack && self.MedDictateSitePack.activePack()); } catch (_) {}
+  const csmConsultSite = typeof self !== "undefined" && self.MedDictateSiteCSM;
+  let removedConsultUnit = false;
+  if (offM && !customConsultSite && /^[3-6][NS]$/i.test(offM[1])) {
+    const allowed = csmConsultSite && Array.isArray(csmConsultSite.offFloorUnits) ? csmConsultSite.offFloorUnits : null;
+    if (allowed ? !allowed.includes(offM[1].toUpperCase()) : offM[1].toUpperCase() === "4N") {
+      result.errors.push(offM[1].toUpperCase() + " is not an off-floor consult unit. Choose a unit with + ED / Consult.");
+      s = s.slice(offM[0].length).trim();
+      removedConsultUnit = true;
+    }
+  }
+  if (removedConsultUnit) {
+    // Do not create an off-floor consult for a removed unit.
+  } else if (offM) {
     const rawLoc = offM[1];
     const loc = /^er$/i.test(rawLoc) ? "ED" : (/^med-?surg$/i.test(rawLoc) ? "Med-Surg" : rawLoc.toUpperCase());
     const rm = offM[2].toUpperCase();
@@ -1393,7 +1412,7 @@ function openConsultSheet() {
     mask.setAttribute("role", "dialog");
     mask.setAttribute("aria-modal", "true");
     mask.setAttribute("aria-label", "Add ED or Off-Floor Consult");
-    const locs = ["ED", "ICU", "Med-Surg", "3N", "4N", "PACU", "Other"];
+    const locs = ["ED", "ICU", "Med-Surg", "3N", "3S", "PACU", "5S", "6S", "Other"];
     mask.innerHTML = `<div class="md-modal-card">
       <div class="md-modal-head">
         <h3>+ ED / Off-Floor Consult</h3>

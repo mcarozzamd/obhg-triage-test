@@ -108,7 +108,12 @@ const SPOKEN = [
   ['two south two twenty', '2S 220'],
   ['ED 12', 'ED 12'],
   ['ICU 408', 'ICU 408'],
-  ['4N 415', '4N 415'],
+  ['3S 315', '3S 315'],
+  ['three south 315', '3S 315'],
+  ['5 south 515', '5S 515'],
+  ['five south 515', '5S 515'],
+  ['6 south 615', '6S 615'],
+  ['six south 615', '6S 615'],
   ['pit eligible at oh two forty three', '02:43']
 ];
 for (const [input, expected] of SPOKEN) {
@@ -301,7 +306,7 @@ test('stress site pack: reset clears custom pack in memory API', () => {
 
 /* ---------- QR ---------- */
 test('stress QR: SVG is inline, has modules, and declares a version', () => {
-  const url = SitePack.shareUrl({ name: 'UAMS L&D', roomSpec: '4K 401-403', providers: 'Example Provider' }, 'https://mcarozzamd.github.io/obhg-triage-test/board.html');
+  const url = SitePack.shareUrl({ name: 'UAMS L&D', roomSpec: '4K 401-403', providers: 'Example Provider' }, 'https://mcarozzamd.github.io/obhg-triage/board.html');
   const svg = QR.toSvg(url, { px: 220, label: 'Site Pack QR code' });
   assert.match(svg, /^<svg /);
   assert.match(svg, /<path d="M/);
@@ -310,7 +315,7 @@ test('stress QR: SVG is inline, has modules, and declares a version', () => {
 });
 test('stress QR: encoded matrix decodes back with the vendored jsQR reader', () => {
   const jsQR = require(path.join(SITE, 'js/vendor/jsqr.min.js')).default;
-  const text = 'https://mcarozzamd.github.io/obhg-triage-test/board.html#sitepack=' + SitePack.encode({ name: 'UAMS L&D', roomSpec: '4K 401-404', providers: 'Example Provider | ex' });
+  const text = 'https://mcarozzamd.github.io/obhg-triage/board.html#sitepack=' + SitePack.encode({ name: 'UAMS L&D', roomSpec: '4K 401-404', providers: 'Example Provider | ex' });
   const q = QR.encode(text);
   const quiet = 4, scale = 4, dim = (q.size + quiet * 2) * scale;
   const data = new Uint8ClampedArray(dim * dim * 4).fill(255);
@@ -337,10 +342,10 @@ test('stress guardrail: new served files have no external CDN and content.js mat
   const b = fs.readFileSync(path.join(SITE, 'js/content.js'));
   assert.ok(a.equals(b), 'js/content.js must match live');
 });
-test('stress guardrail: preview service worker cache name and new precache entries', () => {
+test('stress guardrail: production service worker cache name and new precache entries', () => {
   const sw = fs.readFileSync(path.join(SITE, 'sw.js'), 'utf8');
   assert.match(sw, /obhg-triage-|const PREFIX = 'obhg-triage-'/);
-  assert.match(sw, /dictate2-v86-preview-2026-12-31/);
+  assert.match(sw, /rapid-responder-v87-preview-2026-12-31/);
   assert.match(sw, /js\/med-dictate\/qr-svg\.js/);
   assert.match(sw, /js\/med-dictate\/site-pack\.js/);
 });

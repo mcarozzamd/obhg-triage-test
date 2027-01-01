@@ -306,6 +306,10 @@
       else if (w0 === 'antepartum' || (w0 === 'ante' && w1 === 'partum') || w0 === 'ap') { unitCode = 'AP'; uLen = (w0 === 'ante' && w1 === 'partum') ? 2 : 1; }
       else if (w0 === 'postpartum' || (w0 === 'post' && w1 === 'partum') || w0 === 'pp') { unitCode = 'PP'; uLen = (w0 === 'post' && w1 === 'partum') ? 2 : 1; }
 
+      // CSM no longer uses 4 North as an off-floor consult unit. Custom hospitals keep the generic floor parser.
+      if (isOffFloor && unitCode && !customSite && sitePack && Array.isArray(sitePack.offFloorUnits) && !sitePack.offFloorUnits.includes(unitCode)) {
+        return;
+      }
       if (unitCode) {
         let numStart = startIdx + uLen;
         if (lw(numStart) === 'room' || lw(numStart) === 'rm') numStart++;
