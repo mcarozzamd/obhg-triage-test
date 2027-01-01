@@ -1436,11 +1436,39 @@ function guidelineChipsFor(p) {
     return out;
   } catch (_) { return []; }
 }
+/* v92: pair each guideline chip with its matching Flow Diagram (or companion card) when one exists in js/content.js. */
+const GL_EXTRA_FLOW = { "GYN-01": "FD-GYN-01" }; // OB tubal ectopic card shares the ectopic / PUL flow diagram
+function guidelinePairFor(id) {
+  const C = self.CONTENT;
+  const items = (C && Array.isArray(C.items)) ? C.items : [];
+  const find = x => items.find(i => i.id === x) || null;
+  const it = find(id);
+  if (!it) return { cardId: null, flowId: null };
+  if (it.kind === "diagram") {
+    const comp = it.card && find(it.card) && find(it.card).kind !== "diagram" ? it.card : null;
+    return { cardId: comp, flowId: it.id };
+  }
+  let flow = items.find(i => i.kind === "diagram" && i.card === it.id);
+  if (!flow && GL_EXTRA_FLOW[it.id] && find(GL_EXTRA_FLOW[it.id])) flow = find(GL_EXTRA_FLOW[it.id]);
+  return { cardId: it.id, flowId: flow ? flow.id : null };
+}
+function glHref(id) { return "index.html?from=board#card=" + encodeURIComponent(id); }
 function guidelineChipsHtml(p) {
   const chips = guidelineChipsFor(p);
   if (!chips.length) return "";
   return `<div class="gl-chips" aria-label="Related guidelines">` +
-    chips.map(c => `<a class="gl-chip${c.urgent ? " is-urgent" : ""}" href="index.html?from=board#card=${encodeURIComponent(c.id)}" title="${esc(c.id + " · " + c.fullTitle)}">${esc(c.id)} · ${esc(c.title)}</a>`).join("") +
+    chips.map(c => {
+      const pair = guidelinePairFor(c.id);
+      const urg = c.urgent ? " is-urgent" : "";
+      if (pair.cardId && pair.flowId) {
+        return `<span class="gl-chip gl-split${urg}" title="${esc(c.id + " · " + c.fullTitle)}"><span class="gl-split-label">${esc(c.id)} · ${esc(c.title)}</span>` +
+          `<a class="gl-chip gl-choice" data-gl-kind="card" href="${glHref(pair.cardId)}" aria-label="${esc("Open card: " + c.fullTitle)}">Card</a>` +
+          `<a class="gl-chip gl-choice gl-choice-flow" data-gl-kind="flow" href="${glHref(pair.flowId)}" aria-label="${esc("Open flow diagram: " + c.fullTitle)}">Flow</a></span>`;
+      }
+      const target = pair.flowId || pair.cardId || c.id;
+      const kind = pair.flowId && !pair.cardId ? " · Flow" : "";
+      return `<a class="gl-chip${urg}" href="${glHref(target)}" title="${esc(c.id + " · " + c.fullTitle)}">${esc(c.id)} · ${esc(c.title)}${kind}</a>`;
+    }).join("") +
     `</div>`;
 }
 
