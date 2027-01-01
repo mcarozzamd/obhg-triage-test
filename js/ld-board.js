@@ -671,6 +671,27 @@ function parseDictation(text, undoneIds) {
     const n = digit || { three: "3", four: "4", five: "5", six: "6" }[word.toLowerCase()];
     return n + (dd || wd)[0].toUpperCase() + " ";
   });
+  // v90: dictation can glue a room number to the initials ("North 228AB", "N238AB", "2N 238AB", "room 238AB").
+  // Split "238AB" into "238 AB" when the letters are 2-3 initials and the number sits in a room position.
+  // A single trailing letter stays part of the room (off-floor "3S 310A"), and off-floor consult rooms are left alone.
+  s = splitGluedRoomInitials(s);
+  // v89: room spoken mid-sentence, only when the dictation does not already start with a room.
+  if (!startsWithRoomCue(s)) {
+    const mid = findMidSentenceRoom(s);
+    if (mid) {
+      const pre = s.slice(0, mid.index).replace(/\b(?:in|into)\s+(?:the\s+)?$/i, "");
+      // v90: initials spoken right after a mid-sentence room ("room north 238 AB G1") stay right after the room.
+      let tail = s.slice(mid.index + mid.length);
+      let init = "";
+      const initM = tail.match(/^\s+([A-Za-z]{2,3})(?=\s|$)/);
+      if (initM && !DICT_INIT_NOT.test(initM[1]) && !/^(?:is|in|at|on|to|of|and|the|she|her|was|has|had|for|with|yo|mg|cm|po|iv|gbs|rom)$/i.test(initM[1])) {
+        init = " " + initM[1];
+        tail = tail.slice(initM[0].length);
+      }
+      s = (mid.text + init + " " + (pre + " " + tail)).replace(/\s+/g, " ").trim();
+      s = s.replace(/^(?:in\s+)?(?:room|rm)\.?\s*(?=\S)/i, "");
+    }
+  }
   const offM = s.match(/^(ED|ER|ICU|PCU|PACU|OR|NICU|CCU|MICU|SICU|Med-Surg|MedSurg|[3-6][NS])\s*[-#]?\s*([0-9]{1,4}[A-Za-z]?)\b/i);
   let roomM = null;
   let customConsultSite = false;
@@ -769,7 +790,8 @@ function parseDictation(text, undoneIds) {
   // Cervical exam: 6/90/-1, 6 cm / 90% / -1, 6 cm 90% -1 (spoken "6 centimeters 90 percent minus 1"), "six ninety minus one", 6 cm.
   const examSet = v => { result.applied.exam = v; result.tokens.push("Exam " + v); };
   take(/\b(\d{1,2})\s*(?:cm)?\s*\/\s*(\d{1,3})\s*%?\s*\/\s*([+\-]?\d)(?!\d)/i, m => examSet(m[1] + "/" + m[2] + "/" + m[3]))
-    || take(/\b(\d{1,2})\s*cm\s+(\d{1,3})\s*%\s*([+\-]\d|0)?(?![\d\/])/i, m => examSet(m[1] + "/" + m[2] + (m[3] ? "/" + m[3] : "")))
+    || take(/\b(\d{1,2})\s*cm\s+(?:and\s+)?(\d{1,3})\s*%\s*(?:effaced\s*)?(?:(?:and|at)\s+)?(?:station\s+)?([+\-]\s?\d)?(?:\s*station\b)?(?![\d\/])/i, m => examSet(m[1] + "/" + m[2] + (m[3] ? "/" + m[3].replace(/\s+/g, "") : "")))
+    || take(/\b(\d{1,2})\s*cm\s+(?:effaced\s+)?(?:(?:and|at)\s+)?([+\-]\s?[0-5])\s*station\b/i, m => examSet(m[1] + " cm / " + m[2].replace(/\s+/g, "")))
     || take(/\b(\d{1,2})\s+(\d{2,3})\s*%?\s+([+\-]\d)(?![\d\/])/i, m => { if (+m[2] > 100) return false; examSet(m[1] + "/" + m[2] + "/" + m[3]); })
     || take(/\b(\d{1,2})\s*cm\b/i, m => examSet(m[1] + " cm"));
   take(/\b(?:pitocin|oxytocin|pit)\b(?!\s+(?:eligible|allowed|due|hold|held|off|stop(?:ped)?|pause(?:d)?)\b)(?:\s*(?:at|@))?\s*(\d+(?:\.\d+)?)?(?!\s*(?:am|pm|cm|w|wks?|weeks?|:)\b)/i, m => {
@@ -925,6 +947,83 @@ function parseDictation(text, undoneIds) {
   if (!result.tokens.length && !result.initials) result.errors.push("No recognized tokens.");
   result.ok = result.errors.length === 0;
   return result;
+}
+
+/* v89: a room spoken mid-sentence ("She's in room north 248 ...", "Patient in 3S 310 ...", "In room 4 ...").
+   Only explicitly cued rooms count: "room/rm/bed <unit?> <number>", "in <unit> <number>", or a compass/floor unit
+   ("north 248", "2 north 240", "3 south 312"). Bare numbers (age 26, 100 mg, 3 cm, 38.6) are never rooms.
+   Returns { index, length, text } with text rewritten to the leading-room form the start parser reads, or null. */
+function findMidSentenceRoom(s) {
+  const UNIT = "(?:(?:2|two)\\s*(?:north|south)|(?:3|4|5|6|three|four|five|six)\\s*[-\\s]?\\s*(?:north|south)|[3-6]\\s*[ns]|2\\s*[ns]|north|south|n|s|ed|er|icu|pcu|pacu|nicu|ccu|micu|sicu|or|med-surg|medsurg|triage|tr|ld|l&d)";
+  const NUM = "(\\d{1,4}[a-z]?)";
+  const NOT_CLIN = "(?!\\s*(?:mg|milligrams?|mcg|micrograms?|grams?|g|cm|centimet(?:er|re)s?|mm|%|percent|yo|yrs?|years?|y\\/o|wks?|weeks?|days?|units?|ml|cc|milliunits?|mu|hours?|hrs?|minutes?|mins?|am|pm|over)\b)(?![./]\\d)(?!\\.\\d)";
+  const cands = [];
+  const cued = new RegExp("\\b(?:room|rm|bed)\\.?\\s+(?:(?:number|no)\\.?\\s+|#\\s*)?(?:(" + UNIT + ")\\s+)?(?:(?:room|rm)\\s+)?" + NUM + "\\b" + NOT_CLIN, "gi");
+  const inUnit = new RegExp("\\bin\\s+(?:the\\s+)?(" + UNIT + ")\\s+(?:(?:room|rm)\\s+)?" + NUM + "\\b" + NOT_CLIN, "gi");
+  const unitOnly = new RegExp("(?:^|\\s)((?:(?:2|two)\\s*(?:north|south)|(?:3|4|5|6|three|four|five|six)\\s*[-\\s]?\\s*(?:north|south)|[3-6]\\s*[ns]|north|south))\\s+" + NUM + "\\b" + NOT_CLIN, "gi");
+  let m;
+  while ((m = cued.exec(s))) cands.push({ index: m.index, length: m[0].length, unit: m[1] || "", num: m[2], cue: true });
+  while ((m = inUnit.exec(s))) cands.push({ index: m.index, length: m[0].length, unit: m[1], num: m[2], cue: true });
+  while ((m = unitOnly.exec(s))) {
+    const lead = m[0].length - m[0].replace(/^\s+/, "").length;
+    cands.push({ index: m.index + lead, length: m[0].length - lead, unit: m[1], num: m[2], cue: false });
+  }
+  if (!cands.length) return null;
+  cands.sort((a, b) => a.index - b.index || b.length - a.length);
+  const c = cands[0];
+  const unit = canonRoomUnit(c.unit);
+  return { index: c.index, length: c.length, text: (unit ? unit + " " : "") + c.num.toUpperCase() };
+}
+function canonRoomUnit(u) {
+  let x = String(u || "").toLowerCase().replace(/[-\s]+/g, " ").trim();
+  if (!x) return "";
+  const fw = { two: "2", three: "3", four: "4", five: "5", six: "6" };
+  x = x.replace(/^(two|three|four|five|six)\b/, w => fw[w]);
+  if (x === "north" || x === "n") return "north";
+  if (x === "south" || x === "s") return "south";
+  if (/^2\s*n(?:orth)?$/.test(x)) return "2 north";
+  if (/^2\s*s(?:outh)?$/.test(x)) return "2 south";
+  const f = x.match(/^([3-6])\s*([ns])(?:orth|outh)?$/);
+  if (f) return f[1] + f[2].toUpperCase();
+  if (x === "er") return "ED";
+  if (x === "medsurg" || x === "med-surg") return "Med-Surg";
+  if (/^(?:ed|icu|pcu|pacu|nicu|ccu|micu|sicu|or)$/.test(x)) return x.toUpperCase();
+  if (x === "triage" || x === "tr") return "triage";
+  if (x === "ld" || x === "l&d") return "LD";
+  return "";
+}
+
+/* v90: "North 228AB" / "N238AB" / "2N 238AB" / "room 238AB" / "238AB" -> room number + initials.
+   Only 2-3 trailing letters are treated as initials. One trailing letter is a bed/wing letter and is kept.
+   Off-floor consult prefixes (ED, 3S, 5S, 6S, ICU...) keep their room text unchanged. */
+function splitGluedRoomInitials(s) {
+  const offBefore = /(?:^|\s)(?:ED|ER|ICU|PCU|PACU|OR|NICU|CCU|MICU|SICU|Med-Surg|MedSurg|[3-6]\s*[NS])\s*[-#]?\s*$/i;
+  const roomBefore = /(?:^|[^A-Za-z0-9])(?:(?:in|into)\s+(?:the\s+)?)?(?:(?:room|rm|bed)\.?\s+)?(?:(?:\d\s*)?(?:north|south|east|west)|[2-6]\s*[ns]|[ns]|ld|l&d|lnd|2n)?\s*[-#]?\s*$/i;
+  return String(s || "").replace(/(?<![0-9])(\d{1,4})([A-Za-z]{2,3})\b/g, (m, num, letters, idx, full) => {
+    const before = full.slice(0, idx);
+    if (offBefore.test(before)) return m;
+    const known = layout.some(u => u.rooms.some(r => String(r).toUpperCase() === num.toUpperCase()));
+    const atRoom = before.trim() === "" || roomBefore.test(before);
+    if (!known && !atRoom) return m;
+    // A known board room glued to initials is always split. An unknown number is split only in a room position,
+    // so the preview can say that room is not on the list instead of "Start with a room number".
+    if (!known && !atRoom) return m;
+    if (!atRoom && !known) return m;
+    return num + " " + letters;
+  });
+}
+
+function startsWithRoomCue(s) {
+  const t = s.replace(/^(?:in\s+)?(?:room|rm)\.?\s*(?=\S)/i, "");
+  if (/^(?:ED|ER|ICU|PCU|PACU|OR|NICU|CCU|MICU|SICU|Med-Surg|MedSurg|[3-6][NS])\s*[-#]?\s*[0-9]/i.test(t)) return true;
+  if (/^(?:(?:2N|LD|L&D|LND)\s+)?(?:tr|triage)\s*[-#]?\s*[12]\b/i.test(t)) return true;
+  if (/^(?:\d\s?(?:north|south|east|west)|north|south|east|west)\s*\d/i.test(t)) return true;
+  if (/^\d/.test(t)) return true;
+  const m = t.match(/^([A-Za-z][A-Za-z&\/]{0,7})\\s*\\d/);
+  if (m && resolveUnitCode(m[1])) return true;
+  const m2 = t.match(/^(\d[A-Za-z][A-Za-z0-9&\/]{0,6})\\s*\\d/);
+  if (m2 && resolveUnitCode(m2[1])) return true;
+  return false;
 }
 
 function takeUnitAndRoom(s) {
@@ -2066,6 +2165,117 @@ function overwriteNotes(parsed, ex) {
   if (a.provider_name && ex.provider_name) chk("Provider", provLabel(ex), provLabel({ provider: a.provider, provider_name: a.provider_name, provider_clinic: a.provider_clinic }));
   return out;
 }
+
+/* v90: a parse that cannot be saved must never look like a live Confirm and save that does nothing.
+   The button stays tappable; tapping it puts the reason right beside the button and highlights it. */
+function showConfirmBlocked(box, parsed, extra) {
+  const why = document.getElementById("parseConfirmWhy");
+  const errs = (parsed && parsed.errors || []).slice();
+  if (parsed && !parsed.room && !errs.some(e => /room/i.test(e))) errs.push("No room was found, so nothing was saved.");
+  let msg = extra || errs.join(" ") || "This update cannot be saved yet.";
+  if (/Room 228 is not on/i.test(msg)) msg += " 2 North skips 228, 230, 232 and 242. Check the room number.";
+  if (why) {
+    why.hidden = false;
+    why.textContent = "Not saved: " + msg;
+    why.classList.add("flash");
+    try { why.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) {}
+  }
+  const top = box && box.querySelector(".err");
+  if (top && top !== why) {
+    top.classList.add("flash");
+    try { top.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) {}
+  }
+}
+
+
+/* v91: 1-Tap Room Fix inside the Parsed Preview Card.
+   Whenever a dictation parse fails to resolve a valid room (or hits a skipped room like 228),
+   show compact 1-tap room pills so tapping a room immediately assigns it and enables Confirm and save. */
+function assignRoomToParsed(parsed, roomKey, consultMeta) {
+  if (!parsed || !roomKey) return parsed;
+  const next = Object.assign({}, parsed, {
+    room: roomKey,
+    errors: (parsed.errors || []).filter(e => !/room|not on|not an off-floor|no room/i.test(String(e))),
+    applied: Object.assign({}, parsed.applied || {})
+  });
+  if (consultMeta) {
+    next.applied.offFloor = true;
+    next.applied.offFloorLoc = consultMeta.loc;
+    next.applied.offFloorRoom = consultMeta.rm;
+    next.applied.offFloorTag = consultMeta.loc === "ED" ? "ED" : "Consult";
+  } else {
+    delete next.applied.offFloor;
+    delete next.applied.offFloorLoc;
+    delete next.applied.offFloorRoom;
+    delete next.applied.offFloorTag;
+  }
+  const hasPayload = !!(next.initials || (next.tokens && next.tokens.length) || Object.keys(next.applied || {}).length);
+  next.ok = !!(next.room && next.errors.length === 0 && hasPayload);
+  return next;
+}
+
+function buildRoomFixHtml(activeTabId) {
+  const tabs = layout.map(u => ({ id: u.id, label: u.tab || u.code || u.name, u: u }));
+  tabs.push({ id: "__consult", label: "ED / Off-Floor", u: null });
+  const tabId = activeTabId || (tabs[0] && tabs[0].id) || "__consult";
+  const tabBtns = tabs.map(t =>
+    `<button type="button" class="rf-tab${t.id === tabId ? " is-active" : ""}" data-rf-tab="${esc(t.id)}">${esc(t.label)}</button>`
+  ).join("");
+  let bodyHtml = "";
+  if (tabId === "__consult") {
+    bodyHtml = `<div class="rf-consult-row">
+      <select id="rfConsultLoc" aria-label="Consult unit">
+        <option value="ED">ED</option><option value="3S">3S</option><option value="5S">5S</option>
+        <option value="6S">6S</option><option value="ICU">ICU</option><option value="Med-Surg">Med-Surg</option>
+      </select>
+      <input id="rfConsultRm" type="text" placeholder="Room #" aria-label="Consult room number" maxlength="8">
+      <button type="button" class="rf-pill rf-assign-btn" id="rfConsultAssign">Assign</button>
+    </div>`;
+  } else {
+    const u = layout.find(x => x.id === tabId) || layout[0];
+    const keys = u ? unitKeys(u) : [];
+    bodyHtml = `<div class="rf-pills">` + keys.map(k => {
+      const occ = patientAt(k);
+      const lbl = roomLabel(k, false);
+      const tag = occ && occ.initials ? ` <span class="rf-occ">(${esc(occ.initials)})</span>` : "";
+      return `<button type="button" class="rf-pill${occ ? " is-occ" : ""}" data-rf-room="${esc(k)}">${esc(lbl)}${tag}</button>`;
+    }).join("") + `</div>`;
+  }
+  return `<div class="room-fix-wrap" id="roomFixWrap" role="region" aria-label="Quick room fix">
+    <div class="rf-head"><span class="rf-title">⚡ Quick room fix — tap to assign:</span><div class="rf-tabs">${tabBtns}</div></div>
+    <div class="rf-body">${bodyHtml}</div>
+  </div>`;
+}
+
+function wireRoomFix(box, parsed, activeTabId) {
+  const wrap = box.querySelector("#roomFixWrap");
+  if (!wrap) return;
+  wrap.querySelectorAll("[data-rf-tab]").forEach(btn => {
+    btn.onclick = () => {
+      const nextTab = btn.getAttribute("data-rf-tab");
+      wrap.outerHTML = buildRoomFixHtml(nextTab);
+      wireRoomFix(box, parsed, nextTab);
+    };
+  });
+  wrap.querySelectorAll("[data-rf-room]").forEach(btn => {
+    btn.onclick = () => {
+      const rk = btn.getAttribute("data-rf-room");
+      const updated = assignRoomToParsed(parsed, rk);
+      showPreview(updated);
+    };
+  });
+  const assignBtn = wrap.querySelector("#rfConsultAssign");
+  if (assignBtn) {
+    assignBtn.onclick = () => {
+      const loc = (wrap.querySelector("#rfConsultLoc") || {}).value || "ED";
+      const rm = String((wrap.querySelector("#rfConsultRm") || {}).value || "").trim().toUpperCase();
+      if (!rm) return;
+      const updated = assignRoomToParsed(parsed, "consult:" + loc + " " + rm, { loc: loc, rm: rm });
+      showPreview(updated);
+    };
+  }
+}
+
 function showPreview(parsed) {
   try {
     if (boardTeach && parsed && parsed._mdResult && !(parsed.undoneIds || []).length) {
@@ -2077,8 +2287,11 @@ function showPreview(parsed) {
   pendingParse = parsed;
   box.hidden = false;
   box.className = "preview";
-  if (!parsed || (!parsed.ok && !parsed.tokens.length)) {
-    box.innerHTML = `<h3>Parsed preview</h3><p class="err">${esc((parsed && parsed.errors || []).join(" "))}</p>`;
+  if (!parsed || (!parsed.ok && !parsed.tokens.length && !parsed.initials)) {
+    const canFixRoom = !!(parsed && parsed.raw && !parsed.room);
+    box.innerHTML = `<h3>Parsed preview</h3><p class="err">${esc((parsed && parsed.errors || []).join(" "))}</p>` +
+      (canFixRoom ? buildRoomFixHtml() : "");
+    if (canFixRoom) wireRoomFix(box, parsed);
     return;
   }
   const existing = parsed.room ? patientAt(parsed.room) : null;
@@ -2100,14 +2313,17 @@ function showPreview(parsed) {
     ).join("") + `</div></div>` : "";
   box.innerHTML = `<h3>Parsed preview — confirm to save</h3>
     ${parsed.errors.length ? `<p class="err">${parsed.errors.map(esc).join(" ")}</p>` : ""}
+    ${!parsed.room ? buildRoomFixHtml() : ""}
     ${warn}
     <ul class="dict-fields">${items.map(li).join("")}</ul>
     ${fixHtml}
     ${overwriteNotes(parsed, existing).length ? `<p class="err">Replaces what is on the card: ${overwriteNotes(parsed, existing).map(esc).join("; ")}.</p>` : ""}
     <div class="actions">
       <button type="button" class="cancel" id="parseCancel">Cancel</button>
-      <button type="button" class="ok" id="parseConfirm" ${parsed.ok ? "" : "disabled"}>Confirm and save</button>
-    </div>`;
+      <button type="button" class="ok" id="parseConfirm" ${parsed.ok ? "" : 'aria-disabled="true"'}>Confirm and save</button>
+    </div>
+    <p class="err" id="parseConfirmWhy" hidden></p>`;
+  if (!parsed.room) wireRoomFix(box, parsed);
   box.querySelectorAll("[data-undo-id]").forEach(btn => {
     btn.onclick = () => {
       const uid = btn.getAttribute("data-undo-id");
@@ -2125,9 +2341,17 @@ function showPreview(parsed) {
   document.getElementById("parseCancel").onclick = () => { pendingParse = null; box.hidden = true; };
   const c = document.getElementById("parseConfirm");
   if (c) c.onclick = () => {
-    if (!pendingParse || !pendingParse.ok) return;
+    if (!pendingParse || !pendingParse.ok || !pendingParse.room) {
+      showConfirmBlocked(box, pendingParse);
+      return;
+    }
     const room = pendingParse.room;
-    applyParsed(pendingParse);
+    try {
+      applyParsed(pendingParse);
+    } catch (e) {
+      showConfirmBlocked(box, pendingParse, "Could not save this update. " + ((e && e.message) || ""));
+      return;
+    }
     pendingParse = null;
     box.hidden = true;
     document.getElementById("dictation").value = "";
@@ -3385,7 +3609,22 @@ async function init() {
       });
     }
   };
-  const dictBtn = document.getElementById("dictDictBtn");
+  const tuneBtn = document.getElementById("tuneVoiceBtn");
+  if (tuneBtn) tuneBtn.onclick = () => {
+    if (self.MedDictateCalibrator && self.MedDictateCalibrator.open) {
+      self.MedDictateCalibrator.open({
+        onSaved: () => {
+          if (pendingParse && pendingParse.raw) showPreview(parseDictation(pendingParse.raw, new Set(pendingParse.undoneIds || [])));
+        }
+      });
+    }
+  };
+  const openSbar = () => { if (self.OBBoardSbar && self.OBBoardSbar.open) self.OBBoardSbar.open(); };
+  const sbarTopBtn = document.getElementById("sbarTopBtn");
+  if (sbarTopBtn) sbarTopBtn.onclick = openSbar;
+  const copySbarBtn = document.getElementById("copySbarBtn");
+  if (copySbarBtn) copySbarBtn.onclick = openSbar;
+    const dictBtn = document.getElementById("dictDictBtn");
   if (dictBtn) dictBtn.onclick = () => {
     if (self.MedDictatePersonalUI && self.MedDictatePersonalUI.open) {
       self.MedDictatePersonalUI.open(() => {
@@ -3459,7 +3698,7 @@ self.OBBoard = {
   layout: () => layout,
   patientAt, unitKeys, roomLabel, fget, fieldSummary, optionLabel, defaultMode, boardTitle, plain, fmtTime, render, saveState, showToast, openQrShare,
   safeAge: a => (PG ? PG.safeAge(a) : a),
-  sharePayload, decodeBoardHash, encodeBoardHash,
+  sharePayload, decodeBoardHash, encodeBoardHash, parseDictation, showPreview, assignRoomToParsed,
   /* v75 prototype: Scan / Import Board (js/board-import.js). Writes only when the clinician taps Apply to Board. */
   importRows: (rows, mode, validKeys) => {
     const BI = self.OBBoardImport;

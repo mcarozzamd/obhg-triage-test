@@ -41,7 +41,8 @@ const PREFIX = 'obhg-triage-';
 // v86 (31 Dec 2026): sole Shift Hub hero and responsive iPad/desktop layout.
 // v87 (31 Dec 2026): dictation self-learning, term sharing, Hospital / Site Pack QR share; off-floor consult units add 3S, 5S, 6S and remove 4N.
 // Rapid Responder preview (31 Dec 2026): Live Emergency (Maternal ACLS/BLS, NRP, PPH/MTP, Shoulder Dystocia, Severe HTN/Eclampsia) + Simulation Drills.
-const CACHE = PREFIX + 'rapid-responder-v87-preview-2026-12-31-2';
+// v91 preview (1 Jan 2027): Tune My Voice 60-sec calibration trainer, Fast/Accurate on-device audio toggle, 1-Tap Room Fix, Shift-End SBAR Handoff.
+const CACHE = PREFIX + 'preview-v91-2027-01-01-calibration';
 const ASSETS = [
   './',
   './index.html',
@@ -86,6 +87,8 @@ const ASSETS = [
   './js/med-dictate/qr-svg.js',
   './js/med-dictate/site-pack.js',
   './js/med-dictate/audio-recap.js',
+  './js/med-dictate/calibrator.js',
+  './js/sbar-handoff.js',
   './js/ld-board.js',
   './js/handoff.js',
   './css/handoff.css',

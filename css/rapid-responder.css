@@ -1,4 +1,4 @@
-/* Rapid Responder — high-contrast emergency + drills UI (preview) */
+/* Rapid Responder — high-contrast emergency + drills UI */
 :root{--rr-red:#b3121b;--rr-red-dark:#7f0d14;--rr-bg:#0f1419;--rr-panel:#18212b;--rr-card:#1f2b38;--rr-line:#33465a;--rr-text:#f4f7fa;--rr-muted:#b7c3cf;--rr-amber:#f5a524;--rr-green:#1f9d55;--rr-blue:#2f6fb3}
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;max-width:100%;overflow-x:hidden}
@@ -13,7 +13,6 @@ button{cursor:pointer}
 .rr-brand-mark{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:10px;background:#fff;color:var(--rr-red);font-size:26px;font-weight:900;flex:none}
 .rr-brand h1{margin:0;font-size:26px;line-height:1.1;letter-spacing:.2px}
 .rr-brand-sub{margin:2px 0 0;font-size:13px;opacity:.92}
-.rr-preview-pill{font-size:12px;font-weight:700;border:1px solid rgba(255,255,255,.7);border-radius:999px;padding:3px 9px}
 .rr-modes{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px;background:rgba(0,0,0,.28);padding:5px;border-radius:14px}
 .rr-mode{min-height:48px;border:0;border-radius:10px;background:transparent;color:#fff;font-weight:800;font-size:17px}
 .rr-mode[aria-selected="true"]{background:#fff;color:var(--rr-red-dark)}
@@ -237,7 +236,6 @@ main{padding:14px;max-width:1180px;margin:0 auto}
   .rr-brand{gap:7px}
   .rr-brand-mark{width:30px;height:30px;font-size:20px}
   .rr-brand-mark{width:34px;height:34px;font-size:22px}
-  .rr-preview-pill{display:none}
   .rr-tracks{grid-template-columns:repeat(2,minmax(0,1fr))}
   .rr-timer-row{grid-template-columns:1fr}
   .rr-timer-value{font-size:72px}

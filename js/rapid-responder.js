@@ -1,4 +1,4 @@
-/* Rapid Responder — Live Emergency + Simulation Drills (preview).
+/* Rapid Responder — Live Emergency + Simulation Drills.
  * All clinical text, doses, timers, checklists and answer keys are rendered VERBATIM
  * from data/code-resus-clinical-spec.json and data/sim-drills-clinical-spec.json
  * (verified clinical specs). 100% offline, zero PHI: nothing leaves this device. */
