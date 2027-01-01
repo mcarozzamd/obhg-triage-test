@@ -3743,3 +3743,15 @@ self.OBBoard = {
 };
 
 init();
+
+/* v92.1 (1 Jan 2027): guideline chips on reload / return from a guideline.
+   ld-board.js is parsed before js/content.js and js/engine.js. init() renders once IndexedDB
+   returns the saved board; on a reload or on ← Back to Shift Hub that read can finish before
+   those later scripts run, so guidelineChipsFor() saw no TriageEngine and drew no chips until
+   the next redraw (e.g. a view filter tap). Redraw once every script has loaded. */
+function redrawGuidelineChipsWhenReady() {
+  if (!self.TriageEngine || !self.CONTENT) return;
+  try { render(); } catch (_) { /* board not ready */ }
+}
+window.addEventListener("load", redrawGuidelineChipsWhenReady);
+window.addEventListener("pageshow", ev => { if (ev.persisted) redrawGuidelineChipsWhenReady(); });

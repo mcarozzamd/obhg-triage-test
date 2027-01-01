@@ -83,10 +83,12 @@ const srv = http.createServer((req, res) => {
   await page.click('#boardReturnBtn');
   await page.waitForLoadState('networkidle');
   assert.match(page.url(), /board\.html/);
-  await page.goto(base + '/board.html?expand=1', { waitUntil: 'networkidle' });
   for (const h of await page.$$('.card:not(.open) > .card-head[aria-expanded="false"]')) { await h.click().catch(() => {}); await page.waitForTimeout(80); }
   await page.screenshot({ path: path.join(shots, 'board-after-return.png'), fullPage: true });
-  await page.click('#viewAll').catch(() => {}); await page.waitForTimeout(300); console.log('after viewAll chips', await page.locator('.gl-chip').count());
+  await page.waitForTimeout(300);
+  const backChips = await page.locator('.gl-chip').count();
+  console.log('chips immediately after Back to Shift Hub (no filter tap):', backChips, 'splits', await page.locator('.gl-split').count());
+  assert.ok(backChips >= 4 && (await page.locator('.gl-split').count()) >= 2, 'guideline chips visible right after return');
   const cardLink = page.locator('.gl-split a[data-gl-kind=card][href="' + pph.card + '"]').first();
   await cardLink.click();
   await page.waitForLoadState('networkidle');
@@ -96,6 +98,15 @@ const srv = http.createServer((req, res) => {
   await page.click('#boardReturnBtn');
   await page.waitForLoadState('networkidle');
   assert.match(page.url(), /board\.html/);
+  await page.waitForTimeout(300);
+  const backChips2 = await page.locator('.gl-chip').count();
+  console.log('chips immediately after Back from Card (no filter tap):', backChips2, 'splits', await page.locator('.gl-split').count());
+  assert.ok(backChips2 >= 4 && (await page.locator('.gl-split').count()) >= 2, 'guideline chips visible right after return from card');
+  // plain reload also keeps chips
+  await page.reload({ waitUntil: 'networkidle' }); await page.waitForTimeout(300);
+  const reloadChips = await page.locator('.gl-chip').count();
+  console.log('chips after plain reload:', reloadChips);
+  assert.ok(reloadChips >= 4, 'chips visible after reload');
   // horizontal overflow check
   const ow = await page.evaluate(() => document.documentElement.scrollWidth);
   console.log('board scrollWidth', ow);

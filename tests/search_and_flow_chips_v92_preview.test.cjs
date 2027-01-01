@@ -206,7 +206,7 @@ test('preview wiring: clinical-search loaded before app.js, cache bumped, conten
   const idx = rd('index.html');
   assert.ok(idx.indexOf('js/clinical-search.js?v=92') > 0);
   assert.ok(idx.indexOf('js/clinical-search.js?v=92') < idx.indexOf('js/app.js?v=92'));
-  assert.match(rd('sw.js'), /const CACHE = PREFIX \+ 'obhg-triage-preview-v92-2027-01-01-search-flow';/);
+  assert.match(rd('sw.js'), /const CACHE = PREFIX \+ 'obhg-triage-preview-v92.1-2027-01-01-search-flow';/);
   assert.match(rd('sw.js'), /'\.\/js\/clinical-search\.js'/);
   assert.match(rd('board.html'), /js\/ld-board\.js\?v=92/);
   assert.match(rd('board.html'), /js\/med-dictate\/calibrator\.js\?v=911/);
