@@ -14,12 +14,13 @@
 <link rel="stylesheet" href="css/nurse.css">
 <link rel="stylesheet" href="css/hub.css">
 <link rel="stylesheet" href="css/patient-education.css">
+<link rel="stylesheet" href="css/important-numbers.css?v=94">
 <script src="js/org-config.js"></script>
 </head>
 <body>
 <div id="nurse-app">
 <div id="nurse-test" class="nf-test" role="note"></div>
-<header class="hdr"><div class="hdr-org">CLINICAL DECISION SUPPORT</div><h1 id="nurse-title">Nurse triage</h1><a id="nurse-home" class="hdr-home" href="index.html">← Start</a> <a id="nurse-rapid-responder" class="hdr-home" href="rapid-responder.html">Rapid Responder</a></header>
+<header class="hdr"><div class="hdr-org">CLINICAL DECISION SUPPORT</div><h1 id="nurse-title">Nurse triage</h1><a id="nurse-home" class="hdr-home" href="index.html">← Start</a> <a id="nurse-rapid-responder" class="hdr-home" href="rapid-responder.html">Rapid Responder</a> <button type="button" id="importantNumbersBtn" class="hdr-home in-nurse-btn" data-important-numbers>Numbers</button></header>
 <nav class="pe-tabs" role="tablist" aria-label="Nurse sections">
 <button type="button" class="pe-tab on" role="tab" data-pe-tab="triage" aria-selected="true">Triage</button>
 <button type="button" class="pe-tab" role="tab" data-pe-tab="education" aria-selected="false">Patient Education</button>
@@ -52,5 +53,8 @@
 <script src="js/vendor/qrcode-generator.min.js"></script>
 <script src="js/patient-education-data.js"></script>
 <script src="js/patient-education.js"></script>
+<script src="js/sites-config.js"></script>
+<script src="js/site.js"></script>
+<script src="js/important-numbers.js?v=94"></script>
 </body>
 </html>

@@ -47,7 +47,7 @@ const PREFIX = 'obhg-triage-';
 // v92.1 preview (1 Jan 2027): Shift Hub redraws guideline chips once all scripts load, so they show right after ← Back to Shift Hub or a reload.
 // v93 preview (1 Jan 2027): synced Q1 2027 clinical audit fixes from live (81 items, SYS-03 card, all lastReviewed Jan 2027).
 // v93.1 preview (1 Jan 2027): synced Group 1 clinical parity/safety fixes from live.
-const CACHE = PREFIX + 'obhg-triage-preview-v94-claude-companion-3';
+const CACHE = PREFIX + 'obhg-triage-preview-v94-numbers-1';
 const ASSETS = [
   './',
   './index.html',
@@ -99,6 +99,8 @@ const ASSETS = [
   './js/ld-board.js',
   './js/claude-companion.js',
   './css/claude-companion.css',
+  './js/important-numbers.js',
+  './css/important-numbers.css',
   './js/handoff.js',
   './css/handoff.css',
   './js/epic-ocr.js',
