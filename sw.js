@@ -97,6 +97,8 @@ const ASSETS = [
   './js/med-dictate/calibrator.js',
   './js/sbar-handoff.js',
   './js/ld-board.js',
+  './js/claude-companion.js',
+  './css/claude-companion.css',
   './js/handoff.js',
   './css/handoff.css',
   './js/epic-ocr.js',

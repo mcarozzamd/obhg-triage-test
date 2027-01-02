@@ -3726,6 +3726,17 @@ self.OBBoard = {
   patientAt, unitKeys, roomLabel, fget, fieldSummary, optionLabel, defaultMode, boardTitle, plain, fmtTime, render, saveState, showToast, openQrShare,
   safeAge: a => (PG ? PG.safeAge(a) : a),
   sharePayload, decodeBoardHash, encodeBoardHash, parseDictation, showPreview, assignRoomToParsed,
+  normalizeGp, rememberDischarge, forgetDischarge, roomList,
+  /* v94: Smart-Merge & Undo snapshot applicator for js/claude-companion.js (writes to IndexedDB via saveState). */
+  applyStateSnapshot: next => {
+    if (!next || typeof next !== "object") return;
+    state.patients = next.patients || {};
+    state.unassigned = Array.isArray(next.unassigned) ? next.unassigned : [];
+    state.discharged = Array.isArray(next.discharged) ? next.discharged : [];
+    state.example = !!next.example;
+    saveState();
+    render();
+  },
   /* v75 prototype: Scan / Import Board (js/board-import.js). Writes only when the clinician taps Apply to Board. */
   importRows: (rows, mode, validKeys) => {
     const BI = self.OBBoardImport;
